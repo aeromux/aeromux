@@ -38,6 +38,12 @@ public static class DaemonExceptionHandler
 
         switch (ex)
         {
+            // librtlsdr not installed, or RTLSDR_LIBRARY_PATH names an unusable file
+            case DllNotFoundException dnf:
+                Log.Error("RTL-SDR library could not be loaded: {Message}", ex.Message);
+                Console.WriteLine(RtlSdrLibraryError.Describe(dnf));
+                break;
+
             // No RTL-SDR hardware present on the system (must precede the generic
             // InvalidOperationException case below, which it derives from)
             case NoRtlSdrDeviceException:

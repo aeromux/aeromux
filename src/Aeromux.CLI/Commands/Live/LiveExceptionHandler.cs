@@ -68,6 +68,12 @@ public static class LiveExceptionHandler
 
         switch (ex)
         {
+            // librtlsdr not installed, or RTLSDR_LIBRARY_PATH names an unusable file
+            case DllNotFoundException dnf:
+                Log.Error("RTL-SDR library could not be loaded: {Message}", ex.Message);
+                Console.WriteLine(RtlSdrLibraryError.Describe(dnf));
+                break;
+
             // No RTL-SDR hardware present (thrown by ReceiverStream before opening devices)
             case NoRtlSdrDeviceException:
                 Log.Error("No supported RTL-SDR device found on the system");

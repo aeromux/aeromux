@@ -2,6 +2,12 @@
 
 All notable changes to Aeromux will be documented in this file.
 
+## [0.9.1] — Unreleased
+
+### Changed
+
+- **RtlSdrManager 0.9.0** — Upgraded the RtlSdrManager RTL-SDR access library from 0.8.0 to 0.9.0. A device stopped right after it started, for example by pressing Ctrl+C during startup, is now stopped reliably; before, the stop could be lost, so the library waited out its timeout and left the device streaming. An unexpected error on a device's reading thread is now logged as a reading error instead of terminating the process. If `RTLSDR_LIBRARY_PATH` names a file that does not exist, cannot be loaded or is not librtlsdr, the library now refuses it instead of quietly using the installed librtlsdr. Aeromux shows the library's explanation, which names the path and how to fix it, in `aeromux device`, `daemon` and `live`. When librtlsdr is not installed at all, `daemon` and `live` now say so with a short error instead of reporting an unexpected error.
+
 ## [0.9.0] — 2026-10-26
 
 ### Added

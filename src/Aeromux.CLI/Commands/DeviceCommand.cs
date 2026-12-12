@@ -49,15 +49,16 @@ public class DeviceCommand : Command<DeviceSettings>
         // Suppress native librtlsdr console output (e.g., "Found 1 device(s)")
         RtlSdrDeviceManager.SuppressLibraryConsoleOutput = true;
 
-        // Try to access the device manager — fails if librtlsdr is not installed
+        // Try to access the device manager. It fails if librtlsdr is not installed, or if
+        // RTLSDR_LIBRARY_PATH names a file that is not a loadable librtlsdr.
         RtlSdrDeviceManager manager;
         try
         {
             manager = RtlSdrDeviceManager.Instance;
         }
-        catch (DllNotFoundException)
+        catch (DllNotFoundException ex)
         {
-            Console.WriteLine("Error: RTL-SDR library not found. Install librtlsdr and ensure it is available on the system path.");
+            Console.WriteLine(RtlSdrLibraryError.Describe(ex));
             return 1;
         }
 

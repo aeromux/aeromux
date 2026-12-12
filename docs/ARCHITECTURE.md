@@ -113,7 +113,7 @@ When contributing, place your code in the appropriate layer: protocol parsing an
 
 The following diagram shows the complete path that data takes from all input sources through to the network output. Each box represents a named processing stage, and the arrows show the data types that flow between them.
 
-An important architectural detail: the six signal processing stages (from `IQDemodulator` through `MessageParser`) are **not** independent components connected by channels. They run as **synchronous method calls on a single thread** inside `DeviceWorker.OnSamplesAvailable()`. This tight, sequential pipeline minimizes latency and avoids the overhead of cross-thread handoff in the hot path. The first true async boundary is the `FrameAggregator` channel, where processed frames cross from the RtlSdrManager worker thread to the .NET thread pool.
+An important architectural detail: the six signal processing stages (from `IQDemodulator` through `MessageParser`) are **not** independent components connected by channels. They run as **synchronous method calls on a single thread** inside `DeviceWorker.OnSamplesAvailable()`. This tight, sequential pipeline minimizes latency and avoids the overhead of cross-thread handoff in the hot path. The first true async boundary is the `FrameAggregator` channel, where processed frames cross from the device's reading thread to the .NET thread pool.
 
 ```mermaid
 flowchart TD
@@ -270,13 +270,13 @@ sequenceDiagram
     LIB->>LIB: Return byte[] to ArrayPool
 ```
 
-The `SamplesAvailable` event fires on the library's worker thread. `DeviceWorker` calls `GetRawSamplesFromAsyncBuffer()` to retrieve the `RawSampleBuffer`, processes the raw bytes through the signal processing pipeline, and then calls `buffer.Return()` to release the array back to the pool. The `Return()` call is in a `finally` block, ensuring the buffer is always released even if processing throws an exception. This pattern keeps steady-state allocations near zero.
+All of this happens on one thread per device, the **reading thread**. RtlSdrManager starts it when the reading starts, and it calls librtlsdr's `rtlsdr_read_async`, which does not return until the reading stops. librtlsdr calls the USB callback on that same thread, and RtlSdrManager raises the `SamplesAvailable` event from within the callback, so `DeviceWorker`'s handler runs inside the callback too, and the next callback waits until it returns. `DeviceWorker` calls `GetRawSamplesFromAsyncBuffer()` to retrieve the `RawSampleBuffer`, processes the raw bytes through the signal processing pipeline, and then calls `buffer.Return()` to release the array back to the pool. The `Return()` call is in a `finally` block, ensuring the buffer is always released even if processing throws an exception. This pattern keeps steady-state allocations near zero.
 
 ---
 
 ## Signal Processing Pipeline
 
-The signal processing pipeline converts raw radio samples into candidate Mode S frames. It runs synchronously inside `DeviceWorker.OnSamplesAvailable()` on the RtlSdrManager worker thread. There are no channels or async boundaries between stages — each stage passes its output directly to the next via method calls. This design keeps the hot path tight and avoids per-frame thread pool scheduling overhead.
+The signal processing pipeline converts raw radio samples into candidate Mode S frames. It runs synchronously inside `DeviceWorker.OnSamplesAvailable()` on the device's reading thread, within the librtlsdr USB callback (see [Raw Buffer Mode](#raw-buffer-mode)). There are no channels or async boundaries between stages: each stage passes its output directly to the next via method calls. This design keeps the hot path tight and avoids per-frame thread pool scheduling overhead.
 
 The pipeline consists of two stages: magnitude conversion and preamble detection.
 
@@ -549,13 +549,9 @@ Aeromux processes a continuous stream of radio data in real time, which requires
 
 ```mermaid
 flowchart LR
-    subgraph native["Native Thread<br/>(per device)"]
+    subgraph reader["Reading Thread<br/>(per device)"]
         direction TB
         USB["librtlsdr<br/>USB callback"]
-    end
-
-    subgraph lib["RtlSdrManager Thread<br/>(per device)"]
-        direction TB
         EVT["SamplesAvailable<br/>event handler"]
         DSP["DeviceWorker<br/>signal processing<br/>pipeline"]
     end
@@ -581,7 +577,7 @@ flowchart LR
         ST["DeviceWorker<br/>statistics<br/>timer (10s)"]
     end
 
-    USB -->|"Channel&lt;RawSampleBuffer&gt;<br/>(bounded, drop on overflow)"| EVT
+    USB -->|"Channel&lt;RawSampleBuffer&gt;<br/>(same thread,<br/>one buffer at a time)"| EVT
     EVT --> DSP
     DSP -->|"Channel&lt;ProcessedFrame&gt;<br/>(FrameAggregator,<br/>unbounded, multi-writer)"| BT
     BST -->|"Channel&lt;ProcessedFrame&gt;"| FWD
@@ -594,8 +590,8 @@ flowchart LR
 
 Each column represents a thread boundary. Data crosses between threads exclusively through `Channel<T>` instances:
 
-- **Native → RtlSdrManager** — The librtlsdr USB callback fires on a native thread. RtlSdrManager copies the raw bytes into a pooled buffer and writes it to a bounded channel. The `SamplesAvailable` event handler and the entire signal processing pipeline (demodulation, preamble detection, CRC validation, parsing) run synchronously on the RtlSdrManager worker thread.
-- **RtlSdrManager → Thread Pool** — Each `DeviceWorker` writes `ProcessedFrame` records into the `FrameAggregator` channel. This is the first and only async boundary in the SDR data path. Each `BeastStream` also runs its own async task that parses incoming Beast TCP data and forwards frames into the same aggregator. From this point on, all processing runs as async tasks on the .NET thread pool.
+- **Within the reading thread** — librtlsdr calls the USB callback on the device's reading thread, which RtlSdrManager started for the reading. RtlSdrManager copies the raw bytes into a pooled buffer, writes it to its internal channel, and raises `SamplesAvailable` before the callback returns. The handler takes that buffer straight back out and runs the entire signal processing pipeline (demodulation, preamble detection, CRC validation, parsing) on the same thread. The channel therefore hands a buffer over within one thread rather than between two, and the next callback waits until the handler has returned.
+- **Reading thread → Thread Pool** — Each `DeviceWorker` writes `ProcessedFrame` records into the `FrameAggregator` channel. This is the first and only async boundary in the SDR data path. Each `BeastStream` also runs its own async task that parses incoming Beast TCP data and forwards frames into the same aggregator. From this point on, all processing runs as async tasks on the .NET thread pool.
 - **Broadcast fan-out** — `BroadcastToSubscribersAsync` reads from the aggregator and writes to each subscriber's dedicated channel. Each subscriber (tracker, Beast, JSON, SBS) consumes its channel independently on its own async task.
 
 ### Channels
@@ -604,7 +600,7 @@ All data flows through `System.Threading.Channels.Channel<T>`, which provides th
 
 | Channel | Type | Bounded | Writers | Readers | Backpressure |
 |---------|------|---------|---------|---------|--------------|
-| RtlSdrManager internal | `Channel<RawSampleBuffer>` | Yes | 1 (native callback) | 1 (event handler) | Drop on overflow |
+| RtlSdrManager internal | `Channel<RawSampleBuffer>` | Yes | 1 (USB callback) | 1 (event handler, same thread) | Drop on overflow, which does not happen: the handler empties it in every callback |
 | FrameAggregator | `Channel<ProcessedFrame>` | No | N (one per SDR device + Beast forwarding tasks) | 1 (broadcast task) | None (unbounded) |
 | Subscriber | `Channel<ProcessedFrame>` | No | 1 (broadcast task) | 1 (subscriber) | None (unbounded) |
 
@@ -718,7 +714,7 @@ Aeromux is designed for continuous, unattended operation. The following table su
 | Component | Failure Scenario | Behavior |
 |-----------|------------------|----------|
 | **DeviceWorker** | SDR device disconnects or USB error | Exception logged; processing stops for that device. No automatic reconnection — requires restart. The `RawSampleBuffer.Return()` call is in a `finally` block, so buffer leaks are prevented even on exceptions. |
-| **DeviceWorker** | RtlSdrManager drops samples (USB overflow) | Samples are silently dropped (configured via `DropSamplesOnFullBuffer`). This is preferable to blocking the USB thread, which would cause the kernel to disconnect the device. |
+| **DeviceWorker** | Processing falls behind the sample rate | The next USB callback waits for the current batch, and librtlsdr's transfer buffers fill up. Once they are full, samples are lost before they reach RtlSdrManager, and reading continues with the samples that follow. `DropSamplesOnFullBuffer` is set so that a full RtlSdrManager channel would also drop samples rather than stop the reading, although the handler empties that channel in every callback. |
 | **TcpBroadcaster** | Client disconnects or write fails | Failed writes are caught per-client. The client is added to a disconnected list, removed after the broadcast round, and disposed. Other clients are unaffected. |
 | **TcpBroadcaster** | Slow client | No per-client buffering or backpressure. If a write blocks too long, it eventually throws and the client is disconnected. Other clients proceed independently because writes use a snapshot of the client list. |
 | **BeastStream** | Remote Beast source disconnects | Automatic reconnection with persistent retries: 5×5s (startup phase) → 5s, 10s, 20s, 30s, 60s (backoff phase) → 60s (persistent, forever). Startup is non-blocking — the daemon/live command starts normally regardless of Beast source availability. During reconnection, no frames are produced from that source. |
@@ -740,7 +736,7 @@ Aeromux is designed to run on resource-constrained hardware, with Raspberry Pi 4
 
 ### Hot Path
 
-The performance-critical path is the synchronous pipeline inside `DeviceWorker.OnSamplesAvailable()`. At 2.4 MSPS, this callback fires approximately every 55 milliseconds (131,072 samples per batch) and must complete before the next batch arrives. If processing takes longer than the callback interval, the bounded channel in RtlSdrManager drops samples.
+The performance-critical path is the synchronous pipeline inside `DeviceWorker.OnSamplesAvailable()`. At 2.4 MSPS, this callback fires approximately every 55 milliseconds (131,072 samples per batch) and must complete before the next batch arrives. Because the pipeline runs inside the librtlsdr callback, a slow batch delays the next callback rather than filling a queue. librtlsdr's 15 transfer buffers, one batch each, absorb roughly 0.8 seconds of delay; if processing stays slower than the sample rate for longer than that, samples are lost before they reach RtlSdrManager.
 
 The hot path budget breaks down roughly as:
 
@@ -827,7 +823,7 @@ The following limitations are known and accepted in the current design. They are
 
 **Beast receiver ID sent only once.** The Beast broadcaster sends the receiver UUID (`0xe3` message) when the first data frame is broadcast. Clients that connect after this point do not receive the receiver ID, which can affect MLAT identification. A periodic re-broadcast or per-client initial send would address this, but the current behavior matches the convention established by dump1090 and readsb.
 
-**Single-threaded signal processing per device.** The entire signal processing pipeline (demodulate → detect → validate → parse) runs synchronously on the RtlSdrManager worker thread. If processing cannot keep up with the 2.4 MSPS sample rate (approximately 55 ms per batch), samples are dropped. On Raspberry Pi 4 this leaves limited headroom; on Raspberry Pi 5 and desktop hardware it is not a concern. Splitting the pipeline across threads was tested and rejected due to cache locality loss (see [Architecture Decisions](#architecture-decisions)), but the trade-off may change with future hardware or workload changes.
+**Single-threaded signal processing per device.** The entire signal processing pipeline (demodulate → detect → validate → parse) runs synchronously on the device's reading thread, inside the librtlsdr USB callback. If processing cannot keep up with the 2.4 MSPS sample rate (approximately 55 ms per batch), samples are dropped. On Raspberry Pi 4 this leaves limited headroom; on Raspberry Pi 5 and desktop hardware it is not a concern. Splitting the pipeline across threads was tested and rejected due to cache locality loss (see [Architecture Decisions](#architecture-decisions)), but the trade-off may change with future hardware or workload changes.
 
 ---
 

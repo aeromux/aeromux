@@ -688,7 +688,7 @@ curl -s "http://localhost:8080/api/v1/config"
 
 ```json
 {
-  "Version": "0.9.0",
+  "Version": "0.9.1",
   "Timestamp": "2026-10-25T14:30:00Z",
   "ConfigFile": "/etc/aeromux/aeromux.yaml",
   "Logging": {
@@ -808,7 +808,7 @@ curl -s "http://localhost:8080/api/v1/stats"
 
 ```json
 {
-  "Version": "0.9.0",
+  "Version": "0.9.1",
   "Timestamp": "2026-10-25T14:30:00Z",
   "Uptime": 60,
   "AircraftCount": 95,
