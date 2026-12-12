@@ -282,6 +282,11 @@ public sealed class DaemonOrchestrator : IAsyncDisposable
         // Step 2: Stop REST API server
         if (_webApp != null)
         {
+            // Announce the stop before disposing. The web host runs without a console
+            // lifetime, so nothing else does: without it the Web Map push service's
+            // cancellation is logged as a failed background service, and SignalR does not
+            // close its connections ahead of the disposal.
+            _webApp.Lifetime.StopApplication();
             await _webApp.DisposeAsync();
             Log.Information("REST API stopped");
         }

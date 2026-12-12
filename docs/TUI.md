@@ -144,6 +144,7 @@ The following keyboard shortcuts are available in the aircraft list view:
 | `F12`          | Reset all settings (sort column, display units, and search) back to their defaults  |
 | `/`            | Enter search mode to filter the aircraft list — see [Search](#search)               |
 | `Q` / `Esc`    | Quit the TUI and return to the terminal                                             |
+| `Ctrl+C`       | Quit the TUI the same way as `Q`                                                    |
 
 ### Detail View
 
@@ -162,6 +163,7 @@ The following keyboard shortcuts are available in the aircraft detail view:
 | `/`            | Enter search mode to search field names — see [Detail View Search](#detail-view-search)       |
 | `Esc`          | Close the detail view and return to the aircraft list                                         |
 | `Q`            | Quit the TUI entirely and return to the terminal                                              |
+| `Ctrl+C`       | Quit the TUI the same way as `Q`                                                              |
 
 ### Detail View Search Mode
 

@@ -17,6 +17,7 @@
 using Aeromux.CLI.Commands.Daemon;
 using Aeromux.Core.Configuration;
 using Aeromux.Infrastructure.Streaming;
+using Serilog;
 using Spectre.Console.Cli;
 
 namespace Aeromux.CLI.Commands;
@@ -47,6 +48,11 @@ public class DaemonCommand : AsyncCommand<DaemonSettings>
         // Validate settings parameter (required by CA1062)
         ArgumentNullException.ThrowIfNull(settings);
 
+        // Handle Ctrl+C and SIGTERM from the very start: a signal that arrives while the
+        // devices are still opening is recorded and acted on once startup has finished,
+        // instead of ending the process with the devices open and no session summary
+        using var shutdown = new ShutdownSignalCoordinator(cancellationToken);
+
         DaemonSessionSummaryReporter.LogSessionStart();
         Console.WriteLine("Aeromux daemon starting...");
 
@@ -66,13 +72,24 @@ public class DaemonCommand : AsyncCommand<DaemonSettings>
             var orchestrator = new DaemonOrchestrator(validatedConfig, sessionStart);
             try
             {
+                // Startup keeps the command's own token rather than the shutdown token: the
+                // services hold on to it while they run, and canceling it would stop them
+                // outside the ordered shutdown below
                 await orchestrator.StartAsync(cancellationToken);
 
-                // Print startup summary and running message
-                StartupSummaryPrinter.PrintDaemonSummary(validatedConfig);
-                string sourcesSummary = BuildSourcesSummary(validatedConfig);
-                Console.WriteLine($"Aeromux daemon running with {sourcesSummary}. Press Ctrl+C to stop.");
-                using var shutdown = new DaemonShutdownCoordinator(cancellationToken);
+                if (shutdown.IsShutdownRequested)
+                {
+                    Log.Information("Shutdown was requested during startup, stopping now");
+                }
+                else
+                {
+                    // Print startup summary and running message
+                    StartupSummaryPrinter.PrintDaemonSummary(validatedConfig);
+                    string sourcesSummary = BuildSourcesSummary(validatedConfig);
+                    Console.WriteLine($"Aeromux daemon running with {sourcesSummary}. Press Ctrl+C to stop.");
+                }
+
+                // Returns at once when the stop was requested during startup
                 await shutdown.WaitForShutdownAsync();
 
                 // Collect statistics before disposal (stream still alive)

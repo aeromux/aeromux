@@ -653,6 +653,8 @@ sequenceDiagram
 
 The ordering is critical: `ReceiverStream` must be fully started before any subscriber calls `Subscribe()`, because the internal broadcast task and aggregator channel must exist before subscribers can be registered.
 
+The daemon handles Ctrl+C, Ctrl+\ and SIGTERM from its first statement, before any of these steps run. A stop requested while it is still starting is recorded, and the daemon stops the normal way as soon as startup has finished; startup itself is not interrupted, because the services keep running with the token it was given. A second signal ends the process at once. The REST API's web host runs without ASP.NET Core's console lifetime, so it registers no signal handlers of its own. The `live` command handles the same signals the same way, and stops as it does on `Q`.
+
 ### Shutdown Sequence
 
 ```mermaid

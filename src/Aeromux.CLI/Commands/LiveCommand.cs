@@ -39,6 +39,11 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
     {
         ArgumentNullException.ThrowIfNull(settings);
 
+        // Ctrl+C and SIGTERM stop the display the same way Q does, so the devices are
+        // stopped and the session summary is logged. Registered first, so a signal while
+        // the devices are still opening is acted on once they are open.
+        using var shutdown = new ShutdownSignalCoordinator(cancellationToken);
+
         // Log session separator for easy identification of new instances in log files
         LiveSessionReporter.LogSessionStart(settings);
 
@@ -74,10 +79,18 @@ public sealed class LiveCommand : AsyncCommand<LiveSettings>
                     validatedConfig.Receiver,
                     beastSourceConfigs: validatedConfig.UseBeast ? validatedConfig.BeastSources : null);
 
+                // Startup keeps the command's own token: the stream also starts its
+                // broadcast task with it, which a stop request must not prevent
                 await stream.StartAsync(cancellationToken);
                 Log.Information("Stream started");
 
-                int exitCode = await display.RunAsync(stream, validatedConfig.Receiver, cancellationToken);
+                if (shutdown.IsShutdownRequested)
+                {
+                    // The display ends at once and runs its normal cleanup
+                    Log.Information("Shutdown was requested during startup, stopping now");
+                }
+
+                int exitCode = await display.RunAsync(stream, validatedConfig.Receiver, shutdown.ShutdownToken);
 
                 return exitCode;
             }

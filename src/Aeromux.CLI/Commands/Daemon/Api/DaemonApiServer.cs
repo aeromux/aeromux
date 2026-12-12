@@ -62,6 +62,10 @@ public static class DaemonApiServer
         // Suppress ASP.NET Core default logging and use the existing Serilog configuration
         builder.Host.UseSerilog();
 
+        // The daemon handles Ctrl+C, Ctrl+\ and SIGTERM itself. The default console lifetime
+        // would register handlers of its own that swallow those signals.
+        builder.Services.AddSingleton<Microsoft.Extensions.Hosting.IHostLifetime, NoSignalHostLifetime>();
+
         // Reduce shutdown timeout from the default 30s, because SignalR WebSocket connections
         // would otherwise block StopAsync() until the full timeout expires
         builder.Services.Configure<Microsoft.Extensions.Hosting.HostOptions>(options =>
