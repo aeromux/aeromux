@@ -35,6 +35,10 @@ public class MapHubPushServiceTests
 {
     private static readonly GeographicBounds Hungary = new(45.5, 16.0, 48.6, 23.0);
 
+    // Long enough never to fire on a working service, short enough that a broken one fails
+    // the test instead of hanging the run
+    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(10);
+
     private readonly ConcurrentDictionary<string, MapHubClientState> _clientStates = new();
     private readonly Dictionary<string, RecordingClient> _proxies = new();
     private readonly Mock<IAircraftStateTracker> _tracker = new();
@@ -309,10 +313,71 @@ public class MapHubPushServiceTests
         healthy.Sent("Metadata").Should().ContainSingle();
     }
 
+    // --- Service lifetime ---
+
+    [Fact]
+    public async Task Stop_EndsServiceWithoutFault()
+    {
+        // The daemon disposes the web host instead of stopping it; a service whose task ends
+        // canceled is then reported by the host as a failed background service
+        var firstTick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tracker.Setup(t => t.GetAllAircraft()).Returns(() =>
+        {
+            firstTick.TrySetResult();
+            return _aircraft;
+        });
+
+        using MapHubPushService service = CreateService();
+        await service.StartAsync(CancellationToken.None);
+        await firstTick.Task.WaitAsync(WaitTimeout);
+
+        await StopAsync(service);
+
+        service.ExecuteTask.Should().NotBeNull();
+        service.ExecuteTask!.IsCompleted.Should().BeTrue("the service must end once stopped");
+        service.ExecuteTask.Status.Should().Be(TaskStatus.RanToCompletion);
+    }
+
+    [Fact]
+    public async Task CancellationNotCausedByStop_DoesNotEndPushLoop()
+    {
+        // A cancellation from anywhere but the stop must not end the Web Map's updates for
+        // the rest of the session
+        int ticks = 0;
+        var secondTick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _tracker.Setup(t => t.GetAllAircraft()).Returns(() =>
+        {
+            if (Interlocked.Increment(ref ticks) == 1)
+            {
+                throw new OperationCanceledException("not caused by the stop");
+            }
+
+            secondTick.TrySetResult();
+            return _aircraft;
+        });
+
+        using MapHubPushService service = CreateService(pushInterval: TimeSpan.FromMilliseconds(10));
+        await service.StartAsync(CancellationToken.None);
+
+        await secondTick.Task.WaitAsync(WaitTimeout);
+
+        await StopAsync(service);
+        service.ExecuteTask!.Status.Should().Be(TaskStatus.RanToCompletion);
+    }
+
     // --- Helpers ---
 
-    private MapHubPushService CreateService(RangeOutlineTracker? outline = null, HeatmapTracker? heatmap = null) =>
-        new(_tracker.Object, _hub.Object, _clientStates, outline, heatmap);
+    // Stops the service, giving up after WaitTimeout so a service that never ends fails the
+    // test instead of hanging the run
+    private static async Task StopAsync(MapHubPushService service)
+    {
+        using var timeout = new CancellationTokenSource(WaitTimeout);
+        await service.StopAsync(timeout.Token);
+    }
+
+    private MapHubPushService CreateService(
+        RangeOutlineTracker? outline = null, HeatmapTracker? heatmap = null, TimeSpan? pushInterval = null) =>
+        new(_tracker.Object, _hub.Object, _clientStates, outline, heatmap, pushInterval: pushInterval);
 
     private static Task TickAsync(MapHubPushService service) => service.PushUpdates(CancellationToken.None);
 

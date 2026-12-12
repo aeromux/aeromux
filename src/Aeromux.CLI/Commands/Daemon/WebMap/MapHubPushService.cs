@@ -33,6 +33,8 @@ public sealed class MapHubPushService : BackgroundService
 {
     private static readonly TimeSpan ClientPushTimeout = TimeSpan.FromSeconds(5);
 
+    private static readonly TimeSpan DefaultPushInterval = TimeSpan.FromSeconds(1);
+
     private static readonly TimeSpan HeatmapPruneInterval = TimeSpan.FromSeconds(60);
 
     // Cadence at which the shared heatmap snapshots are rebuilt. The overlay aggregates a
@@ -48,6 +50,7 @@ public sealed class MapHubPushService : BackgroundService
     private readonly HeatmapTracker? _heatmapTracker;
     private readonly SwappableAircraftDatabaseLookup? _databaseLookup;
     private readonly ConcurrentDictionary<string, MapHubClientState> _clientStates;
+    private readonly TimeSpan _pushInterval;
     private DateTime _lastHeatmapPrune = DateTime.MinValue;
 
     // Shared heatmap snapshots keyed by (cell size, window): built once per configuration per
@@ -71,7 +74,8 @@ public sealed class MapHubPushService : BackgroundService
 
     /// <summary>
     /// Initializes the push service over a given set of client states instead of the hub's
-    /// shared one. Lets tests run the service against clients no other instance can touch.
+    /// shared one. Lets tests run the service against clients no other instance can touch,
+    /// and with a shorter interval between pushes than the one-second default.
     /// Not used by dependency injection, which only considers public constructors.
     /// </summary>
     internal MapHubPushService(
@@ -80,7 +84,8 @@ public sealed class MapHubPushService : BackgroundService
         ConcurrentDictionary<string, MapHubClientState> clientStates,
         RangeOutlineTracker? rangeOutlineTracker = null,
         HeatmapTracker? heatmapTracker = null,
-        SwappableAircraftDatabaseLookup? databaseLookup = null)
+        SwappableAircraftDatabaseLookup? databaseLookup = null,
+        TimeSpan? pushInterval = null)
     {
         _tracker = tracker;
         _hubContext = hubContext;
@@ -88,9 +93,17 @@ public sealed class MapHubPushService : BackgroundService
         _rangeOutlineTracker = rangeOutlineTracker;
         _heatmapTracker = heatmapTracker;
         _databaseLookup = databaseLookup;
+        _pushInterval = pushInterval ?? DefaultPushInterval;
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Ends normally when <paramref name="stoppingToken"/> is canceled, wherever the loop is,
+    /// so the host never sees the stop as a failed service, however it stops the service.
+    /// Any other failure of a push, a cancellation not caused by the stop included, is
+    /// logged and the next push runs as usual: one bad tick must not stop the Web Map's
+    /// updates for the rest of the session.
+    /// </remarks>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -99,7 +112,7 @@ public sealed class MapHubPushService : BackgroundService
             {
                 await PushUpdates(stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
@@ -108,7 +121,14 @@ public sealed class MapHubPushService : BackgroundService
                 Log.Error(ex, "MapHubPushService push iteration failed");
             }
 
-            await Task.Delay(1000, stoppingToken);
+            try
+            {
+                await Task.Delay(_pushInterval, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
         }
     }
 
