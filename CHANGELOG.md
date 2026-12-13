@@ -2,7 +2,7 @@
 
 All notable changes to Aeromux will be documented in this file.
 
-## [0.9.1] — Unreleased
+## [0.9.1] — 2026-12-13
 
 ### Changed
 
@@ -317,6 +317,7 @@ Initial public release.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+[0.9.1]: https://github.com/aeromux/aeromux/releases/tag/v0.9.1
 [0.9.0]: https://github.com/aeromux/aeromux/releases/tag/v0.9.0
 [0.8.4]: https://github.com/aeromux/aeromux/releases/tag/v0.8.4
 [0.8.3]: https://github.com/aeromux/aeromux/releases/tag/v0.8.3
