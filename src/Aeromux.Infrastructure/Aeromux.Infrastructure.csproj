@@ -15,7 +15,7 @@
          against; referencing it directly takes SQLite fixes without waiting for a new
          SQLitePCLRaw. -->
     <PackageReference Include="SQLite" Version="3.55.0" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.1" />
   </ItemGroup>
 
   <ItemGroup>
