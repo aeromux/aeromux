@@ -3,7 +3,7 @@ Version: {{DEB_VERSION}}
 Section: misc
 Priority: optional
 Architecture: {{DEB_ARCH}}
-Depends: libc6, libgcc-s1, libstdc++6, librtlsdr0, ca-certificates, adduser
+Depends: libc6, libgcc-s1, libstdc++6, librtlsdr0 | librtlsdr2, ca-certificates, adduser
 Installed-Size: {{INSTALLED_SIZE}}
 Maintainer: Nandor Toth <dev@nandortoth.com>
 Homepage: https://github.com/aeromux/aeromux

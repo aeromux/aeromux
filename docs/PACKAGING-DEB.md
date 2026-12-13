@@ -13,7 +13,7 @@ Packages are built using `dpkg-deb` and can be cross-compiled from any platform,
 | Section       | `misc`                                             |
 | Priority      | `optional`                                         |
 | Architecture  | `arm64` or `amd64`                                 |
-| Depends       | `libc6`, `libgcc-s1`, `libstdc++6`, `librtlsdr0`, `ca-certificates`, `adduser` |
+| Depends       | `libc6`, `libgcc-s1`, `libstdc++6`, `librtlsdr0 \| librtlsdr2`, `ca-certificates`, `adduser` |
 | Maintainer    | `Nandor Toth <dev@nandortoth.com>`                 |
 | Homepage      | `https://github.com/aeromux/aeromux`               |
 | License       | GPL-3.0-or-later                                   |
@@ -162,6 +162,8 @@ sudo dpkg -i aeromux_0.9.1-1_arm64.deb
 ```
 
 Creates the data and log directories, creates the `aeromux` system user and group, reloads udev rules and systemd, and displays a post-install message with next steps. Where udev or systemd is not running, such as in a container or in a chroot used to build an SD card image, their steps are skipped; the udev rule and the service take effect when the system boots.
+
+`dpkg -i` does not install dependencies. `sudo apt install ./aeromux_0.9.1-1_arm64.deb` does, including the RTL-SDR library: `librtlsdr0`, or `librtlsdr2` on Ubuntu 24.04.
 
 ### Upgrade
 

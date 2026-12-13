@@ -75,10 +75,10 @@ Pre-built packages are available on the [GitHub Releases](https://github.com/aer
 Download the `.deb` package for your architecture (ARM64 for Raspberry Pi, x64 for standard Linux) and install:
 
 ```bash
-sudo dpkg -i aeromux_0.9.1-1_arm64.deb
+sudo apt install ./aeromux_0.9.1-1_arm64.deb
 ```
 
-The package installs a systemd service that starts automatically. Configuration is at `/etc/aeromux/aeromux.yaml`. Requires `librtlsdr0` — install with `sudo apt-get install librtlsdr0`.
+The package installs a systemd service that starts automatically. Configuration is at `/etc/aeromux/aeromux.yaml`. apt also installs the RTL-SDR library it needs: `librtlsdr0`, or `librtlsdr2` on Ubuntu 24.04.
 
 See the [Debian Packaging Guide](docs/PACKAGING-DEB.md) for details on configuration, service management, and upgrade behavior.
 
@@ -125,7 +125,8 @@ See the [Docker Guide](docs/DOCKER.md) for details on configuration, USB passthr
 - An RTL-SDR USB receiver (with R820T/R820T2 tuner)
 - The `librtlsdr` native library:
   - **macOS:** `brew install librtlsdr`
-  - **Debian/Ubuntu:** `sudo apt-get install librtlsdr0`
+  - **Debian/Ubuntu:** `sudo apt-get install librtlsdr0` (`librtlsdr2` on Ubuntu 24.04)
+  - **Fedora:** `sudo dnf install rtl-sdr`
 - For the complete list of build and runtime dependencies (certificates, and ICU for the .NET SDK on Linux), see the [Contributing Guide](CONTRIBUTING.md#prerequisites)
 
 ### Build and Run
