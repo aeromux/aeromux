@@ -655,6 +655,8 @@ The ordering is critical: `ReceiverStream` must be fully started before any subs
 
 The daemon handles Ctrl+C, Ctrl+\ and SIGTERM from its first statement, before any of these steps run. A stop requested while it is still starting is recorded, and the daemon stops the normal way as soon as startup has finished; startup itself is not interrupted, because the services keep running with the token it was given. A second signal ends the process at once. The REST API's web host runs without ASP.NET Core's console lifetime, so it registers no signal handlers of its own. The `live` command handles the same signals the same way, and stops as it does on `Q`.
 
+A closed terminal (SIGHUP) stops both commands the same way, with two differences. Every write to a closed terminal fails, so the first SIGHUP replaces the console writers that pointed at the terminal with ones that drop their output, and `live` ends its display when Spectre.Console's terminal writes fail. And SIGHUP never ends the process by itself: a closed terminal often delivers it twice, once from the shell and once from the kernel, and the second must not cut the stop short. A daemon started under `nohup` never receives SIGHUP and keeps running.
+
 ### Shutdown Sequence
 
 ```mermaid

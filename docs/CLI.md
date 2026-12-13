@@ -84,6 +84,8 @@ beastSources:
 
 The daemon command runs Aeromux as a background service for continuous, unattended operation. It decodes signals from the configured input sources and makes the decoded aircraft data available over the network via TCP protocols (Beast, SBS, JSON) and a REST API. This is the primary operating mode for production deployments and headless systems such as Raspberry Pi.
 
+Ctrl+C, SIGTERM and closing the terminal all stop the daemon the same clean way: the devices are stopped and the session summary is logged. A daemon started by hand from a terminal, for example over SSH, therefore stops when that terminal closes or the connection drops. To keep it running, install it as a service (see [Debian Packaging](PACKAGING-DEB.md) or [Docker](DOCKER.md)), or start it under `nohup`, `tmux` or `screen`.
+
 #### Input Options
 
 | Option                       | Description                                                                         | Default                                      |

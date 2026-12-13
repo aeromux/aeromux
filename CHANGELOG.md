@@ -10,6 +10,7 @@ All notable changes to Aeromux will be documented in this file.
 
 ### Fixed
 
+- **Closing the Terminal Stops Cleanly** — Closing the terminal window or losing the SSH connection ended `live`, and a daemon started from that terminal, without stopping the devices or logging the session summary. Both now stop the same clean way as on Ctrl+C. A daemon started under `nohup`, or installed as a service, keeps running as before.
 - **Ctrl+C and SIGTERM Stop Cleanly at Any Time** — Pressing Ctrl+C in `live` ended the process on the spot: the devices were not stopped, no session summary was logged, and the cursor could stay hidden. It now quits the same way as `Q`. The daemon handled Ctrl+C and SIGTERM only once it had fully started, so `systemctl stop`, `systemctl restart` or `docker stop` arriving in its first second ended it the same way. A stop requested during startup is now acted on as soon as startup has finished. While the REST API ran, the daemon ignored Ctrl+C whenever its input was not a terminal, for example under `docker run` without `-i`, and it now stops. Both commands also treat Ctrl+\ as a stop, and a second Ctrl+C, Ctrl+\ or SIGTERM ends the process at once, for a stop that does not finish.
 
 ## [0.9.0] — 2026-10-26

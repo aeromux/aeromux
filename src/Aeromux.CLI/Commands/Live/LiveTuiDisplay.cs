@@ -100,8 +100,6 @@ internal sealed class LiveTuiDisplay
         tracker.StartConsuming(stream.Subscribe(), trackerCts.Token);
         Log.Information("Aircraft state tracker started");
 
-        AnsiConsole.Clear();
-
         // Suppress console logging during TUI to prevent stdout corruption
         LoggingConfig loggingConfig = config.Logging!;
         bool wasConsoleEnabled = loggingConfig.Console.Enabled;
@@ -120,16 +118,19 @@ internal sealed class LiveTuiDisplay
         int lastWidth;
         int lastHeight;
 
-        Console.CursorVisible = false;
-
-        Log.Debug("TUI display started");
-        Log.Debug("Terminal size: {Width}x{Height}", Console.WindowWidth, Console.WindowHeight);
-
         // WORKAROUND: Spectre.Console has a known bug where Live display gets corrupted on resize
         // See: https://github.com/spectreconsole/spectre.console/discussions/356
         // Solution: Detect resize, exit Live display, clear screen, restart
         try
         {
+            // Inside the try: these write to the terminal, which may already be gone, and the
+            // cleanup below must run regardless
+            AnsiConsole.Clear();
+            Console.CursorVisible = false;
+
+            Log.Debug("TUI display started");
+            Log.Debug("Terminal size: {Width}x{Height}", Console.WindowWidth, Console.WindowHeight);
+
             bool needsRestart = false;
             bool shouldQuit = false;
 
@@ -287,9 +288,32 @@ internal sealed class LiveTuiDisplay
             // Normal shutdown
             Log.Information("TUI display cancelled");
         }
+        catch (IOException ex)
+        {
+            // The display cannot go on without its terminal, so it ends the normal way. After
+            // a closed terminal (SIGHUP) the stop has been requested already; otherwise the
+            // write failed in the moment before the signal was handled, or for another reason.
+            if (ct.IsCancellationRequested)
+            {
+                Log.Information("TUI display ended: the terminal was closed");
+            }
+            else
+            {
+                Log.Warning(ex, "TUI display ended: the terminal could not be written to");
+            }
+        }
         finally
         {
-            Console.CursorVisible = true;
+            // Spectre.Console and the cursor write to the terminal directly, not through the
+            // console writers a closed terminal replaces, so this can fail as well
+            try
+            {
+                Console.CursorVisible = true;
+            }
+            catch (IOException)
+            {
+                // The terminal is gone; there is no cursor left to show
+            }
 
             // Restore console logging so session summary and post-TUI output appears
             if (wasConsoleEnabled)

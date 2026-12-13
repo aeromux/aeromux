@@ -20,8 +20,8 @@ using Serilog;
 namespace Aeromux.CLI.Commands;
 
 /// <summary>
-/// Turns Ctrl+C (SIGINT), Ctrl+\ (SIGQUIT) and SIGTERM into a request to stop a
-/// long-running command.
+/// Turns Ctrl+C (SIGINT), Ctrl+\ (SIGQUIT), SIGTERM and a closed terminal (SIGHUP) into a
+/// request to stop a long-running command.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -30,11 +30,21 @@ namespace Aeromux.CLI.Commands;
 /// <see cref="IsShutdownRequested"/> once it has started and then stops the normal way.
 /// </para>
 /// <para>
-/// Only the first signal is a stop request. A second one, of any kind, gets the default
-/// handling and ends the process at once, so a start or stop that hangs can still be
-/// interrupted from the terminal. This only works if nothing else in the process cancels
-/// the default handling of these signals, which is why the REST API's web host runs
-/// without ASP.NET Core's console lifetime.
+/// Only the first signal is a stop request. A second Ctrl+C, Ctrl+\ or SIGTERM gets the
+/// default handling and ends the process at once, so a start or stop that hangs can still
+/// be interrupted from the terminal. This only works if nothing else in the process
+/// cancels the default handling of these signals, which is why the REST API's web host
+/// runs without ASP.NET Core's console lifetime.
+/// </para>
+/// <para>
+/// SIGHUP is the exception: it never ends the process by itself. A closed terminal often
+/// delivers it twice, once from the shell and once from the kernel, and nobody at a closed
+/// terminal can use a second signal anyway, so a repeated SIGHUP must not cut short the
+/// stop the first one started. After a hangup every write to the terminal fails, so the
+/// first SIGHUP also replaces the console writers that pointed at it with ones that drop
+/// their output, before anything is logged or stopped. A process started under
+/// <c>nohup</c> never sees SIGHUP: .NET does not handle a signal that was ignored when
+/// the process started.
 /// </para>
 /// <para>
 /// The handlers are registered whether or not standard input is redirected: a daemon
@@ -48,12 +58,15 @@ public sealed class ShutdownSignalCoordinator : IDisposable
     [
         PosixSignal.SIGINT,
         PosixSignal.SIGQUIT,
-        PosixSignal.SIGTERM
+        PosixSignal.SIGTERM,
+        PosixSignal.SIGHUP
     ];
 
     private readonly CancellationTokenSource _shutdownCts;
     private readonly List<IDisposable> _registrations = [];
+    private readonly Action _onTerminalClosed;
     private int _requestCount;
+    private int _terminalClosed;
 
     /// <summary>
     /// Creates a coordinator and registers the signal handlers.
@@ -62,7 +75,7 @@ public sealed class ShutdownSignalCoordinator : IDisposable
     /// A token whose cancellation also requests a stop, without counting as a signal.
     /// </param>
     public ShutdownSignalCoordinator(CancellationToken externalCancellationToken)
-        : this(externalCancellationToken, PosixSignalRegistration.Create)
+        : this(externalCancellationToken, PosixSignalRegistration.Create, CreateTerminalSilencer())
     {
     }
 
@@ -74,18 +87,24 @@ public sealed class ShutdownSignalCoordinator : IDisposable
     /// A token whose cancellation also requests a stop, without counting as a signal.
     /// </param>
     /// <param name="register">Registers a handler for a signal and returns its registration.</param>
+    /// <param name="onTerminalClosed">
+    /// Called once, on the first SIGHUP, before anything is logged or stopped. Does nothing
+    /// when null, so tests never touch the process-wide console.
+    /// </param>
     internal ShutdownSignalCoordinator(
         CancellationToken externalCancellationToken,
-        Func<PosixSignal, Action<PosixSignalContext>, IDisposable> register)
+        Func<PosixSignal, Action<PosixSignalContext>, IDisposable> register,
+        Action? onTerminalClosed = null)
     {
         ArgumentNullException.ThrowIfNull(register);
 
         _shutdownCts = CancellationTokenSource.CreateLinkedTokenSource(externalCancellationToken);
+        _onTerminalClosed = onTerminalClosed ?? (() => { });
 
         foreach (PosixSignal signal in HandledSignals)
         {
-            // Cancel the default handling only for the first request; a repeated signal is
-            // let through so it ends the process.
+            // Cancel the default handling unless this signal must end the process: see
+            // RequestShutdown
             _registrations.Add(register(signal, context => context.Cancel = RequestShutdown(context.Signal)));
         }
     }
@@ -123,16 +142,31 @@ public sealed class ShutdownSignalCoordinator : IDisposable
     /// </summary>
     /// <param name="signal">The signal that was received.</param>
     /// <returns>
-    /// True for the first request, meaning the default handling of the signal must be
-    /// canceled so the command can stop the normal way; false for any later request,
-    /// meaning the default handling must run and end the process.
+    /// True when the default handling of the signal must be canceled, so the command can
+    /// stop the normal way: for the first request, and for every SIGHUP. False for a
+    /// Ctrl+C, Ctrl+\ or SIGTERM after an earlier request, meaning the default handling
+    /// must run and end the process.
     /// </returns>
     internal bool RequestShutdown(PosixSignal signal)
     {
         string name = Describe(signal);
+        bool hangup = signal == PosixSignal.SIGHUP;
+
+        // First, because from here on writing to the closed terminal would throw, and the
+        // log lines below and the whole stop write to the console
+        if (hangup && Interlocked.Exchange(ref _terminalClosed, 1) == 0)
+        {
+            _onTerminalClosed();
+        }
 
         if (Interlocked.Increment(ref _requestCount) > 1)
         {
+            if (hangup)
+            {
+                Log.Debug("{Signal} received, already stopping", name);
+                return true;
+            }
+
             Log.Warning("{Signal} received again, stopping immediately", name);
             return false;
         }
@@ -168,6 +202,33 @@ public sealed class ShutdownSignalCoordinator : IDisposable
     }
 
     /// <summary>
+    /// Returns the action that drops console output meant for a closed terminal.
+    /// </summary>
+    /// <remarks>
+    /// Whether standard output and standard error are a terminal is read now, while the
+    /// terminal is certainly open; once it has gone away, the answer may no longer say so.
+    /// Output that goes to a file, a pipe or the systemd journal is left alone.
+    /// </remarks>
+    private static Action CreateTerminalSilencer()
+    {
+        bool outputIsTerminal = !Console.IsOutputRedirected;
+        bool errorIsTerminal = !Console.IsErrorRedirected;
+
+        return () =>
+        {
+            if (outputIsTerminal)
+            {
+                Console.SetOut(TextWriter.Null);
+            }
+
+            if (errorIsTerminal)
+            {
+                Console.SetError(TextWriter.Null);
+            }
+        };
+    }
+
+    /// <summary>
     /// Names a signal the way a user knows it from the terminal.
     /// </summary>
     private static string Describe(PosixSignal signal) => signal switch
@@ -175,6 +236,7 @@ public sealed class ShutdownSignalCoordinator : IDisposable
         PosixSignal.SIGINT => "Ctrl+C (SIGINT)",
         PosixSignal.SIGQUIT => "Ctrl+\\ (SIGQUIT)",
         PosixSignal.SIGTERM => "SIGTERM",
+        PosixSignal.SIGHUP => "SIGHUP (terminal closed)",
         _ => signal.ToString()
     };
 }

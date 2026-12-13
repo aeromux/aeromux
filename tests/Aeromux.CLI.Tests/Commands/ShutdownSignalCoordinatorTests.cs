@@ -31,20 +31,21 @@ public class ShutdownSignalCoordinatorTests
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(10);
 
     [Fact]
-    public void Constructor_RegistersSigintSigquitAndSigterm()
+    public void Constructor_RegistersEveryStopSignal()
     {
         var registrations = new FakeRegistrations();
 
         using var coordinator = new ShutdownSignalCoordinator(CancellationToken.None, registrations.Register);
 
         registrations.Signals.Should().BeEquivalentTo(
-            [PosixSignal.SIGINT, PosixSignal.SIGQUIT, PosixSignal.SIGTERM]);
+            [PosixSignal.SIGINT, PosixSignal.SIGQUIT, PosixSignal.SIGTERM, PosixSignal.SIGHUP]);
     }
 
     [Theory]
     [InlineData(PosixSignal.SIGINT)]
     [InlineData(PosixSignal.SIGQUIT)]
     [InlineData(PosixSignal.SIGTERM)]
+    [InlineData(PosixSignal.SIGHUP)]
     public async Task FirstSignal_CancelsDefaultHandlingAndRequestsShutdown(PosixSignal signal)
     {
         var registrations = new FakeRegistrations();
@@ -83,6 +84,97 @@ public class ShutdownSignalCoordinatorTests
         second.Cancel.Should().BeFalse();
         coordinator.IsShutdownRequested.Should().BeTrue();
     }
+
+    // --- SIGHUP, a closed terminal ---
+
+    [Fact]
+    public void FirstSighup_DropsTerminalOutputBeforeStopping()
+    {
+        var registrations = new FakeRegistrations();
+        int terminalClosedCalls = 0;
+        bool stopRequestedWhenCalled = true;
+        ShutdownSignalCoordinator? coordinator = null;
+        coordinator = new ShutdownSignalCoordinator(CancellationToken.None, registrations.Register, () =>
+        {
+            terminalClosedCalls++;
+            stopRequestedWhenCalled = coordinator!.IsShutdownRequested;
+        });
+
+        using (coordinator)
+        {
+            registrations.Raise(PosixSignal.SIGHUP);
+
+            terminalClosedCalls.Should().Be(1);
+            stopRequestedWhenCalled.Should().BeFalse(
+                "the stop writes to the console, so the closed terminal must be dropped first");
+            coordinator.IsShutdownRequested.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public void SecondSighup_IsAbsorbed()
+    {
+        // A closed terminal often delivers SIGHUP twice, from the shell and from the kernel;
+        // the second must not end the stop the first one started
+        var registrations = new FakeRegistrations();
+        int terminalClosedCalls = 0;
+        using var coordinator = new ShutdownSignalCoordinator(
+            CancellationToken.None, registrations.Register, () => terminalClosedCalls++);
+        registrations.Raise(PosixSignal.SIGHUP);
+
+        PosixSignalContext second = registrations.Raise(PosixSignal.SIGHUP);
+
+        second.Cancel.Should().BeTrue();
+        terminalClosedCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public void SighupAfterCtrlC_IsAbsorbedAndDropsTerminalOutput()
+    {
+        // The terminal was closed while the command was already stopping
+        var registrations = new FakeRegistrations();
+        int terminalClosedCalls = 0;
+        using var coordinator = new ShutdownSignalCoordinator(
+            CancellationToken.None, registrations.Register, () => terminalClosedCalls++);
+        registrations.Raise(PosixSignal.SIGINT);
+
+        PosixSignalContext hangup = registrations.Raise(PosixSignal.SIGHUP);
+
+        hangup.Cancel.Should().BeTrue();
+        terminalClosedCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public void SigtermAfterSighup_LetsDefaultHandlingEndTheProcess()
+    {
+        var registrations = new FakeRegistrations();
+        using var coordinator = new ShutdownSignalCoordinator(
+            CancellationToken.None, registrations.Register, () => { });
+        registrations.Raise(PosixSignal.SIGHUP);
+
+        PosixSignalContext second = registrations.Raise(PosixSignal.SIGTERM);
+
+        second.Cancel.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(PosixSignal.SIGINT)]
+    [InlineData(PosixSignal.SIGQUIT)]
+    [InlineData(PosixSignal.SIGTERM)]
+    public void OtherSignals_LeaveTerminalOutputAlone(PosixSignal signal)
+    {
+        var registrations = new FakeRegistrations();
+        int terminalClosedCalls = 0;
+        using var coordinator = new ShutdownSignalCoordinator(
+            CancellationToken.None, registrations.Register, () => terminalClosedCalls++);
+
+        registrations.Raise(signal);
+        registrations.Raise(signal);
+
+        terminalClosedCalls.Should().Be(0);
+    }
+
+    // --- Lifetime ---
 
     [Fact]
     public async Task SignalBeforeWaiting_WaitCompletesAtOnce()
@@ -133,7 +225,7 @@ public class ShutdownSignalCoordinatorTests
 
         coordinator.Dispose();
 
-        registrations.DisposedCount.Should().Be(3);
+        registrations.DisposedCount.Should().Be(registrations.Signals.Count);
     }
 
     [Fact]
