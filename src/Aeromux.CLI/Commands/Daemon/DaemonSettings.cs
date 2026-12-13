@@ -72,7 +72,9 @@ public class DaemonSettings : GlobalSettings
     public bool? ApiEnabled { get; set; }
 
     [CommandOption("--api-cors-origin")]
-    [Description("Allow browser pages from this origin to read the REST API (http(s)://host[:port] or *, repeatable, replaces YAML apiCorsOrigins)")]
+    // Help renders descriptions as Spectre.Console markup, where [[ and ]] print one bracket;
+    // a single [:port] would be read as a style and end the help with an error
+    [Description("Allow browser pages from this origin to read the REST API (http(s)://host[[:port]] or *, repeatable, replaces YAML apiCorsOrigins)")]
     public string[]? ApiCorsOrigin { get; set; }
 
     [CommandOption("--mlat-enabled")]

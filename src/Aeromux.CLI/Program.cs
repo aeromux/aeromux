@@ -64,66 +64,7 @@ internal abstract class Program
             // Configuration loading happens in ConfigurationInterceptor after argument parsing
             var app = new CommandApp();
 
-            app.Configure(config =>
-            {
-                config.SetApplicationName("aeromux");
-
-                // Enable strict parsing to reject unknown options (typos like --beast-sources instead of --beast-source)
-                config.Settings.StrictParsing = true;
-
-                // Use custom help provider (configures plain styles and adds header)
-                config.SetHelpProvider(new AeromuxHelpProvider(config.Settings));
-
-                // Use interceptor to load configuration before commands execute
-                // This handles the global --config option for all commands
-                config.SetInterceptor(new ConfigurationInterceptor());
-
-                // Daemon command - main service mode for continuous operation
-                config.AddCommand<DaemonCommand>("daemon")
-                      .WithDescription("Start the Aeromux service")
-                      .WithExample("daemon")
-                      .WithExample("daemon", "--config", "custom.yaml")
-                      .WithExample("daemon", "--beast-output-enabled", "--beast-output-port", "30005")
-                      .WithExample("daemon", "--sbs-output-enabled", "--sbs-output-port", "30003")
-                      .WithExample("daemon", "--json-output-enabled", "--json-output-port", "30006")
-                      .WithExample("daemon", "--beast-output-enabled", "--beast-output-port", "30005", "--bind-address", "192.168.1.1")
-                      .WithExample("daemon", "--beast-source", "192.168.1.10:30005")
-                      .WithExample("daemon", "--sdr-source", "--beast-source", "piaware:30005");
-
-                // Live command - real-time aircraft display with TUI
-                config.AddCommand<LiveCommand>("live")
-                      .WithDescription("Live aircraft display (TUI)")
-                      .WithExample("live")
-                      .WithExample("live", "--sdr-source")
-                      .WithExample("live", "--sdr-source", "--config", "custom.yaml")
-                      .WithExample("live", "--beast-source", "localhost:30005")
-                      .WithExample("live", "--beast-source", "localhost:30005", "--config", "custom.yaml")
-                      .WithExample("live", "--beast-source", "192.168.1.100:30005")
-                      .WithExample("live", "--sdr-source", "--beast-source", "piaware:30005");
-
-                // Version command - displays version information
-                config.AddCommand<VersionCommand>("version")
-                      .WithDescription("Display version information")
-                      .WithExample("version")
-                      .WithExample("version", "--verbose");
-
-                // Database command - manages aircraft metadata database
-                config.AddCommand<DatabaseCommand>("database")
-                      .WithDescription("Manage the aircraft metadata database")
-                      .WithExample("database", "info")
-                      .WithExample("database", "info", "--database", "artifacts/db/")
-                      .WithExample("database", "update", "--database", "artifacts/db/")
-                      .WithExample("database", "update", "--config", "aeromux.yaml");
-
-                // Device command - list RTL-SDR devices on the system
-                config.AddCommand<DeviceCommand>("device")
-                      .WithDescription("List RTL-SDR devices on the system")
-                      .WithExample("device")
-                      .WithExample("device", "--verbose")
-                      .WithExample("device", "-v");
-
-                // TODO: Phase 9 will add validate and doctor commands
-            });
+            app.Configure(ConfigureCommands);
 
             // Run the CLI and return the exit code from the executed command
             return await app.RunAsync(args);
@@ -139,6 +80,72 @@ internal abstract class Program
             // Ensure all log messages are flushed to output before exit
             await Log.CloseAndFlushAsync();
         }
+    }
+
+    /// <summary>
+    /// Registers the commands, the help provider and the configuration interceptor. Shared by
+    /// <see cref="Main"/> and the tests, so the tests exercise the same command line the user runs.
+    /// </summary>
+    /// <param name="config">The command app configurator.</param>
+    internal static void ConfigureCommands(IConfigurator config)
+    {
+        config.SetApplicationName("aeromux");
+
+        // Enable strict parsing to reject unknown options (typos like --beast-sources instead of --beast-source)
+        config.Settings.StrictParsing = true;
+
+        // Use custom help provider (adds the Aeromux header)
+        config.SetHelpProvider(new AeromuxHelpProvider(config.Settings));
+
+        // Use interceptor to load configuration before commands execute
+        // This handles the global --config option for all commands
+        config.SetInterceptor(new ConfigurationInterceptor());
+
+        // Daemon command - main service mode for continuous operation
+        config.AddCommand<DaemonCommand>("daemon")
+              .WithDescription("Start the Aeromux service")
+              .WithExample("daemon")
+              .WithExample("daemon", "--config", "custom.yaml")
+              .WithExample("daemon", "--beast-output-enabled", "--beast-output-port", "30005")
+              .WithExample("daemon", "--sbs-output-enabled", "--sbs-output-port", "30003")
+              .WithExample("daemon", "--json-output-enabled", "--json-output-port", "30006")
+              .WithExample("daemon", "--beast-output-enabled", "--beast-output-port", "30005", "--bind-address", "192.168.1.1")
+              .WithExample("daemon", "--beast-source", "192.168.1.10:30005")
+              .WithExample("daemon", "--sdr-source", "--beast-source", "piaware:30005");
+
+        // Live command - real-time aircraft display with TUI
+        config.AddCommand<LiveCommand>("live")
+              .WithDescription("Live aircraft display (TUI)")
+              .WithExample("live")
+              .WithExample("live", "--sdr-source")
+              .WithExample("live", "--sdr-source", "--config", "custom.yaml")
+              .WithExample("live", "--beast-source", "localhost:30005")
+              .WithExample("live", "--beast-source", "localhost:30005", "--config", "custom.yaml")
+              .WithExample("live", "--beast-source", "192.168.1.100:30005")
+              .WithExample("live", "--sdr-source", "--beast-source", "piaware:30005");
+
+        // Version command - displays version information
+        config.AddCommand<VersionCommand>("version")
+              .WithDescription("Display version information")
+              .WithExample("version")
+              .WithExample("version", "--verbose");
+
+        // Database command - manages aircraft metadata database
+        config.AddCommand<DatabaseCommand>("database")
+              .WithDescription("Manage the aircraft metadata database")
+              .WithExample("database", "info")
+              .WithExample("database", "info", "--database", "artifacts/db/")
+              .WithExample("database", "update", "--database", "artifacts/db/")
+              .WithExample("database", "update", "--config", "aeromux.yaml");
+
+        // Device command - list RTL-SDR devices on the system
+        config.AddCommand<DeviceCommand>("device")
+              .WithDescription("List RTL-SDR devices on the system")
+              .WithExample("device")
+              .WithExample("device", "--verbose")
+              .WithExample("device", "-v");
+
+        // TODO: Phase 9 will add validate and doctor commands
     }
 
     /// <summary>

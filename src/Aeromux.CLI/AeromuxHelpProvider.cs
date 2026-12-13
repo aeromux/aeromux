@@ -28,20 +28,16 @@ public sealed class AeromuxHelpProvider : IHelpProvider
     private readonly IHelpProvider _defaultProvider;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="AeromuxHelpProvider"/> class.
-    /// Configures plain help styles (no colors).
+    /// Initializes a new instance of the <see cref="AeromuxHelpProvider"/> class, wrapping
+    /// Spectre.Console's help provider with its default styles.
     /// </summary>
     /// <param name="settings">Command application settings.</param>
     internal AeromuxHelpProvider(ICommandAppSettings? settings)
     {
-        // Configure plain help styles (no colors)
-        settings!.HelpProviderStyles = new HelpProviderStyle
-        {
-            Description = new DescriptionStyle(),
-            Commands = new CommandStyle()
-        };
-
-        _defaultProvider = new HelpProvider(settings);
+        // The settings keep Spectre's default styles. A plain (uncolored) style cannot be
+        // used: Spectre writes every help element as markup, and a plain style turns into an
+        // empty [] tag that the markup parser rejects.
+        _defaultProvider = new HelpProvider(settings!);
     }
 
     public AeromuxHelpProvider(IHelpProvider defaultProvider)
