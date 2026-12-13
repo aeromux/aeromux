@@ -7,11 +7,16 @@ All notable changes to Aeromux will be documented in this file.
 ### Changed
 
 - **RtlSdrManager 0.9.0** — Upgraded the RtlSdrManager RTL-SDR access library from 0.8.0 to 0.9.0. A device stopped right after it started, for example by pressing Ctrl+C during startup, is now stopped reliably; before, the stop could be lost, so the library waited out its timeout and left the device streaming. An unexpected error on a device's reading thread is now logged as a reading error instead of terminating the process. If `RTLSDR_LIBRARY_PATH` names a file that does not exist, cannot be loaded or is not librtlsdr, the library now refuses it instead of quietly using the installed librtlsdr. Aeromux shows the library's explanation, which names the path and how to fix it, in `aeromux device`, `daemon` and `live`. When librtlsdr is not installed at all, `daemon` and `live` now say so with a short error instead of reporting an unexpected error.
+- **Libraries Updated** — The Microsoft packages are at the current .NET 10 servicing release (10.0.16), SQLite at 3.55.0, Serilog at 4.4.2 in every project, and the Web Map's SignalR client at 10.0.11, matching the server. No behavior changes.
 
 ### Fixed
 
 - **Closing the Terminal Stops Cleanly** — Closing the terminal window or losing the SSH connection ended `live`, and a daemon started from that terminal, without stopping the devices or logging the session summary. Both now stop the same clean way as on Ctrl+C. A daemon started under `nohup`, or installed as a service, keeps running as before.
 - **Ctrl+C and SIGTERM Stop Cleanly at Any Time** — Pressing Ctrl+C in `live` ended the process on the spot: the devices were not stopped, no session summary was logged, and the cursor could stay hidden. It now quits the same way as `Q`. The daemon handled Ctrl+C and SIGTERM only once it had fully started, so `systemctl stop`, `systemctl restart` or `docker stop` arriving in its first second ended it the same way. A stop requested during startup is now acted on as soon as startup has finished. While the REST API ran, the daemon ignored Ctrl+C whenever its input was not a terminal, for example under `docker run` without `-i`, and it now stops. Both commands also treat Ctrl+\ as a stop, and a second Ctrl+C, Ctrl+\ or SIGTERM ends the process at once, for a stop that does not finish.
+
+### Security
+
+- **Web Map: MapLibre 5.24.1** — MapLibre GL JS 5.24.0 had a flaw in the sanitizer that cleans a map source's attribution text (GHSA-jrc7-96c5-q579). Aeromux's map source has a fixed attribution, so the Web Map could not be attacked through it, but the file was flagged by security scanners. The two other advisories `npm audit` reported, in `ws` and `protocol-buffers-schema`, were in build-time packages that never reach the Web Map; they are updated too.
 
 ## [0.9.0] — 2026-10-26
 

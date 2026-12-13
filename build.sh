@@ -213,19 +213,18 @@ fi
 rm -rf "$WEBMAP_OUT"
 mkdir -p "$WEBMAP_OUT/js" "$WEBMAP_OUT/css" "$WEBMAP_OUT/fonts" "$WEBMAP_OUT/img"
 
-# Install npm dependencies into a build-time directory (keeps node_modules out of src/)
+# Install exactly the versions in the lockfile, into a build-time directory that keeps
+# node_modules out of src/. npm ci fails when the lockfile is missing or disagrees with
+# package.json, and never rewrites it: changing a version is a deliberate edit, made with
+# npm install --package-lock-only in the WebMap directory.
 WEBMAP_BUILD="$ARTIFACTS_DIR/webmap-build"
 rm -rf "$WEBMAP_BUILD"
 mkdir -p "$WEBMAP_BUILD"
-cp "$WEBMAP_SRC/package.json" "$WEBMAP_BUILD/"
-[ -f "$WEBMAP_SRC/package-lock.json" ] && cp "$WEBMAP_SRC/package-lock.json" "$WEBMAP_BUILD/"
+cp "$WEBMAP_SRC/package.json" "$WEBMAP_SRC/package-lock.json" "$WEBMAP_BUILD/"
 
-CURRENT_STEP="Frontend npm install"
-run_quiet npm install --prefix "$WEBMAP_BUILD"
+CURRENT_STEP="Frontend npm ci"
+run_quiet npm ci --prefix "$WEBMAP_BUILD"
 log "✓ Frontend dependencies installed"
-
-# Preserve lockfile back to source for reproducible builds
-[ -f "$WEBMAP_BUILD/package-lock.json" ] && cp "$WEBMAP_BUILD/package-lock.json" "$WEBMAP_SRC/"
 
 # Bundle application JS with esbuild
 # Symlink node_modules into the source directory so esbuild can resolve imports.

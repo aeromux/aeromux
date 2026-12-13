@@ -6,11 +6,15 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.9" />
-    <!-- Explicit override: Microsoft.Data.Sqlite 10.0.9 pulls SQLitePCLRaw 2.1.11, which is
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <!-- Explicit override: Microsoft.Data.Sqlite 10.0.x pulls SQLitePCLRaw 2.1.x, which is
          flagged by GHSA-2m69-gcr7-jv3q (bundled SQLite). The fix is only in the 3.0.x line.
          Remove this pin once Microsoft.Data.Sqlite depends on SQLitePCLRaw 3.x directly. -->
-    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.3" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+    <!-- The native SQLite build. SQLitePCLRaw accepts any version from the one it was built
+         against; referencing it directly takes SQLite fixes without waiting for a new
+         SQLitePCLRaw. -->
+    <PackageReference Include="SQLite" Version="3.55.0" />
     <PackageReference Include="YamlDotNet" Version="16.3.0" />
   </ItemGroup>
 

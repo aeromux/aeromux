@@ -37,7 +37,7 @@ The Web Map frontend (`Commands/Daemon/WebMap`) is a Preact/JSX SPA bundled by e
 
 - **.NET 10**, C# with nullable reference types and implicit usings
 - **Spectre.Console** — TUI rendering (Live display, tables)
-- **Serilog** — structured logging (file, console, async sinks)
+- **Serilog** — structured logging (file and console sinks)
 - **RtlSdrManager** — RTL-SDR device access via P/Invoke
 - **Microsoft.Data.Sqlite** — local database
 - **YamlDotNet** — configuration file parsing
