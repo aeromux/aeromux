@@ -107,13 +107,15 @@ build_package() {
     mkdir -p "$staging/usr/share/man/man1"
     mkdir -p "$staging/usr/share/doc/aeromux"
     mkdir -p "$staging/etc/aeromux"
-    mkdir -p "$staging/etc/udev/rules.d"
+    mkdir -p "$staging/usr/lib/udev/rules.d"
+    mkdir -p "$staging/usr/share/lintian/overrides"
 
     # Populate staging
     install -m 0755 "$binary" "$staging/usr/bin/aeromux"
 
     cp "$DEB_DIR/aeromux.service" "$staging/usr/lib/systemd/system/aeromux.service"
-    cp "$DEB_DIR/99-aeromux-rtlsdr.rules" "$staging/etc/udev/rules.d/99-aeromux-rtlsdr.rules"
+    cp "$DEB_DIR/99-aeromux-rtlsdr.rules" "$staging/usr/lib/udev/rules.d/99-aeromux-rtlsdr.rules"
+    cp "$DEB_DIR/lintian-overrides" "$staging/usr/share/lintian/overrides/aeromux"
     cp "$DEB_DIR/copyright" "$staging/usr/share/doc/aeromux/copyright"
     cp "$DEB_DIR/conffiles" "$staging/DEBIAN/conffiles"
     cp "$DEB_DIR/postinst" "$staging/DEBIAN/postinst"
@@ -124,8 +126,8 @@ build_package() {
     chmod 0755 "$staging/DEBIAN/prerm"
     chmod 0755 "$staging/DEBIAN/postrm"
 
-    # Compress man page
-    gzip -9 -c "$DEB_DIR/aeromux.1" > "$staging/usr/share/man/man1/aeromux.1.gz"
+    # Compress man page; -n leaves out the name and timestamp so builds are reproducible
+    gzip -9 -n -c "$DEB_DIR/aeromux.1" > "$staging/usr/share/man/man1/aeromux.1.gz"
 
     # Generate aeromux.yaml from example config with path transformations
     sed -e 's|level: debug                            |level: information                      |' \

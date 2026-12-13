@@ -9,7 +9,7 @@ Images are published to GitHub Container Registry (GHCR) at `ghcr.io/aeromux/aer
 | Field           | Value                                                 |
 |-----------------|-------------------------------------------------------|
 | Image Name      | `ghcr.io/aeromux/aeromux`                          |
-| Base Image      | `debian:bookworm-slim`                                |
+| Base Image      | `debian:trixie-slim`                                  |
 | Version         | From `src/Directory.Build.props` (e.g., `0.9.1`)      |
 | License         | GPL-3.0-or-later                                      |
 | Maintainer      | `Nandor Toth <dev@nandortoth.com>`                    |
@@ -22,7 +22,6 @@ The following packages are installed in the image via `apt-get`:
 | Dependency        | Reason                                              |
 |-------------------|-----------------------------------------------------|
 | `librtlsdr0`      | RTL-SDR shared library (required by RtlSdrManager)  |
-| `libicu72`        | ICU for .NET globalization                          |
 | `ca-certificates` | HTTPS support (database downloads, etc.)            |
 | `gosu`            | Lightweight privilege drop (root to aeromux user)   |
 

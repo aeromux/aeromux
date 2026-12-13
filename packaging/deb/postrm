@@ -3,21 +3,27 @@ set -e
 
 case "$1" in
     remove)
-        systemctl daemon-reload
+        # Only when systemd is the running init
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload
+        fi
         ;;
     purge)
-        systemctl daemon-reload
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload
+        fi
 
         # Remove configuration, data, and log directories
         rm -rf /etc/aeromux
         rm -rf /var/lib/aeromux
         rm -rf /var/log/aeromux
 
-        # Remove aeromux user and group
-        if getent passwd aeromux > /dev/null 2>&1; then
+        # Remove aeromux user and group. adduser, which provides deluser and delgroup,
+        # may already be removed when purge runs, so a missing command must not fail it.
+        if getent passwd aeromux > /dev/null 2>&1 && command -v deluser > /dev/null 2>&1; then
             deluser --system aeromux 2>/dev/null
         fi
-        if getent group aeromux > /dev/null 2>&1; then
+        if getent group aeromux > /dev/null 2>&1 && command -v delgroup > /dev/null 2>&1; then
             delgroup --system aeromux
         fi
         ;;

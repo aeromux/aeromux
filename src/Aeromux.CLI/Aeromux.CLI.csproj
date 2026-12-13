@@ -30,6 +30,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
+    <!-- Aeromux formats and parses everything in the invariant culture (see Program.Main) and
+         compares strings ordinally, so it needs no ICU data. Without ICU the Linux packages do
+         not depend on a libicu version, which differs on every distribution release. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>

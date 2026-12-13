@@ -22,18 +22,27 @@ case "$1" in
         # Set configuration file ownership
         chown root:aeromux /etc/aeromux/aeromux.yaml
 
-        # Reload udev rules
-        udevadm control --reload-rules
-        udevadm trigger
+        # Reload udev rules, and trigger them so a receiver that is already plugged in
+        # gets the new permissions. Only while udev runs: in a container or a chroot
+        # (building an SD card image) there is nothing to reload, and the rule takes
+        # effect when the system boots.
+        if [ -d /run/udev ] && command -v udevadm > /dev/null 2>&1; then
+            udevadm control --reload-rules
+            udevadm trigger
+        fi
 
-        # Reload systemd daemon
-        systemctl daemon-reload
+        # Only when systemd is the running init, the same check systemd's own
+        # sd_booted() and debhelper use; elsewhere the unit is picked up at boot
+        if [ -d /run/systemd/system ]; then
+            # Reload systemd daemon
+            systemctl daemon-reload
 
-        # On upgrade, restart the service only if it was running so the new
-        # version takes over. A fresh install is not started, because the
-        # configuration has to be edited first.
-        if [ -n "$2" ]; then
-            systemctl try-restart aeromux
+            # On upgrade, restart the service only if it was running so the new
+            # version takes over. A fresh install is not started, because the
+            # configuration has to be edited first.
+            if [ -n "$2" ]; then
+                systemctl try-restart aeromux
+            fi
         fi
 
         # Display post-install message on fresh install only

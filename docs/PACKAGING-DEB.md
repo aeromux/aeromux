@@ -13,7 +13,7 @@ Packages are built using `dpkg-deb` and can be cross-compiled from any platform,
 | Section       | `misc`                                             |
 | Priority      | `optional`                                         |
 | Architecture  | `arm64` or `amd64`                                 |
-| Depends       | `librtlsdr0`                                       |
+| Depends       | `libc6`, `libgcc-s1`, `libstdc++6`, `librtlsdr0`, `ca-certificates`, `adduser` |
 | Maintainer    | `Nandor Toth <dev@nandortoth.com>`                 |
 | Homepage      | `https://github.com/aeromux/aeromux`               |
 | License       | GPL-3.0-or-later                                   |
@@ -29,9 +29,10 @@ The version string follows Debian conventions: `<upstream-version>-<debian-revis
 | `/usr/bin/aeromux`                            | Self-contained executable            | `0755` |
 | `/etc/aeromux/aeromux.yaml`                   | Default configuration (conffile)     | `0644` |
 | `/usr/lib/systemd/system/aeromux.service`     | Systemd unit file                    | `0644` |
-| `/etc/udev/rules.d/99-aeromux-rtlsdr.rules`   | RTL-SDR USB device access            | `0644` |
+| `/usr/lib/udev/rules.d/99-aeromux-rtlsdr.rules` | RTL-SDR USB device access          | `0644` |
 | `/usr/share/man/man1/aeromux.1.gz`            | Manual page                          | `0644` |
 | `/usr/share/doc/aeromux/copyright`            | GPLv3 copyright file                 | `0644` |
+| `/usr/share/lintian/overrides/aeromux`        | Lintian overrides for intended findings | `0644` |
 
 ### Created Directories
 
@@ -89,7 +90,7 @@ The `postinst` script creates a dedicated `aeromux` system user and group:
 adduser --system --group --home /var/lib/aeromux --no-create-home aeromux
 ```
 
-The data and log directories (`/var/lib/aeromux`, `/var/log/aeromux`) are created before the user to avoid the `adduser` warning about a missing home directory. The user is then added to the `plugdev` group for USB device access. A udev rule grants the `aeromux` group access to RTL-SDR USB devices (vendor `0bda`, products `2832` and `2838`).
+The data and log directories (`/var/lib/aeromux`, `/var/log/aeromux`) are created before the user to avoid the `adduser` warning about a missing home directory. The user is then added to the `plugdev` group for USB device access. A udev rule grants the `aeromux` group access to RTL-SDR USB devices (vendor `0bda`, products `2832` and `2838`). The rule is installed in `/usr/lib/udev/rules.d`; to change it, copy it to `/etc/udev/rules.d/99-aeromux-rtlsdr.rules`, which takes precedence and is left alone by upgrades.
 
 ## Man Page
 
@@ -160,7 +161,7 @@ The packaging script supports building packages for any Linux target from any ho
 sudo dpkg -i aeromux_0.9.1-1_arm64.deb
 ```
 
-Creates the data and log directories, creates the `aeromux` system user and group, reloads udev rules and systemd, and displays a post-install message with next steps.
+Creates the data and log directories, creates the `aeromux` system user and group, reloads udev rules and systemd, and displays a post-install message with next steps. Where udev or systemd is not running, such as in a container or in a chroot used to build an SD card image, their steps are skipped; the udev rule and the service take effect when the system boots.
 
 ### Upgrade
 
@@ -178,7 +179,7 @@ Upgrading from 0.8.3 or earlier still disables the service, because `dpkg` runs 
 sudo dpkg -r aeromux
 ```
 
-Stops and disables the service. Removes the binary, service file, udev rule, and man page. Keeps the configuration (`/etc/aeromux/`), database (`/var/lib/aeromux/`), logs (`/var/log/aeromux/`), and the `aeromux` user.
+Stops and disables the service (where systemd is running). Removes the binary, service file, udev rule, and man page. Keeps the configuration (`/etc/aeromux/`), database (`/var/lib/aeromux/`), logs (`/var/log/aeromux/`), and the `aeromux` user.
 
 ### Purge
 
@@ -202,6 +203,7 @@ The following files are stored in `packaging/deb/` and copied into the package b
 | `prerm`                    | Pre-removal script                      |
 | `postrm`                   | Post-removal script                     |
 | `conffiles`                | List of configuration files             |
+| `lintian-overrides`        | Lintian overrides (installed as `/usr/share/lintian/overrides/aeromux`) |
 
 Two additional files are generated at packaging time:
 

@@ -3,14 +3,18 @@ set -e
 
 case "$1" in
     remove)
-        # Stop service if active
-        if systemctl is-active --quiet aeromux; then
-            systemctl stop aeromux
-        fi
+        # Only when systemd is the running init; elsewhere there is no service to
+        # stop or disable
+        if [ -d /run/systemd/system ]; then
+            # Stop service if active
+            if systemctl is-active --quiet aeromux; then
+                systemctl stop aeromux
+            fi
 
-        # Disable service if enabled
-        if systemctl is-enabled --quiet aeromux; then
-            systemctl disable aeromux
+            # Disable service if enabled
+            if systemctl is-enabled --quiet aeromux; then
+                systemctl disable aeromux
+            fi
         fi
         ;;
     upgrade)

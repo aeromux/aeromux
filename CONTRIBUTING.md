@@ -29,10 +29,10 @@ Before you begin, ensure you have the following installed:
 - **Git** - Version control system
 - **Runtime dependencies** for your platform:
   - **macOS:** `brew install librtlsdr`
-  - **Linux (Debian/Ubuntu):** `sudo apt-get install librtlsdr0 libicu72 ca-certificates`
+  - **Linux (Debian/Ubuntu):** `sudo apt-get install librtlsdr0 ca-certificates libicu76`
     - `librtlsdr0` — RTL-SDR native library
-    - `libicu72` — ICU internationalization library required by .NET (use `libicu78`, `libicu74`, `libicu70`, or `libicu67` depending on your distro version)
     - `ca-certificates` — TLS root certificates for HTTPS (database downloads)
+    - `libicu76` — ICU library for the .NET SDK and the test runs; Aeromux itself runs without it (use `libicu78`, `libicu74`, `libicu72`, `libicu70`, or `libicu67` depending on your distro version)
 - **IDE** (recommended):
   - JetBrains Rider
   - Visual Studio Code with the C# Dev Kit extension

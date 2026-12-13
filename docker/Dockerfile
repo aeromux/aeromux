@@ -4,7 +4,7 @@
 # This Dockerfile copies pre-built binaries into the runtime image.
 # The binary is built outside Docker by build.sh — nothing is compiled here.
 
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 ARG TARGETARCH
 ARG VERSION
@@ -22,7 +22,6 @@ LABEL org.opencontainers.image.title="Aeromux" \
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         librtlsdr0 \
-        libicu72 \
         ca-certificates \
         gosu && \
     rm -rf /var/lib/apt/lists/*

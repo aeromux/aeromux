@@ -1,0 +1,11 @@
+# .NET bundles zlib into self-contained single-file builds
+aeromux: embedded-library zlib [usr/bin/aeromux]
+# Released on GitHub, not through the Debian archive; the changes are in the
+# project's CHANGELOG.md
+aeromux: no-changelog usr/share/doc/aeromux/changelog.Debian.gz (non-native package)
+# The calls run only when systemd is the running init (see the checks in the scripts).
+# deb-systemd-invoke would skip restarting a running service that is not enabled, and
+# deb-systemd-helper would track the enabled state itself, which upgrades rely on.
+aeromux: maintainer-script-calls-systemctl [postinst:44]
+aeromux: maintainer-script-calls-systemctl [prerm:11]
+aeromux: maintainer-script-calls-systemctl [prerm:16]

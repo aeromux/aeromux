@@ -128,14 +128,6 @@ internal abstract class Program
             // Run the CLI and return the exit code from the executed command
             return await app.RunAsync(args);
         }
-        catch (TypeInitializationException ex) when (ex.InnerException?.Message.Contains("ICU") == true)
-        {
-            // ICU library (libicu) is required by .NET for globalization support
-            Console.Error.WriteLine("Error: ICU globalization library (libicu) is not installed.");
-            Console.Error.WriteLine("Install it with: sudo apt install libicu* (Debian/Ubuntu)");
-            Console.Error.WriteLine("For other distributions, install the equivalent ICU package.");
-            return 1;
-        }
         catch (Exception ex)
         {
             // Log fatal errors that prevent the application from running
