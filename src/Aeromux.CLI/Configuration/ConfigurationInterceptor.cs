@@ -17,6 +17,7 @@
 using Aeromux.Core.Configuration;
 using Aeromux.Infrastructure.Configuration;
 using Serilog;
+using Serilog.Events;
 using Spectre.Console.Cli;
 
 namespace Aeromux.CLI.Configuration;
@@ -67,16 +68,21 @@ public class ConfigurationInterceptor : ICommandInterceptor
                 config.Network!.BeastOutputPort,
                 config.Logging!.Level);
         }
+        catch (ConfigurationException ex)
+        {
+            // The message is complete, and Spectre prints it as its red "Error:". The exception
+            // itself only matters for a bug report, so it is logged only when the command line
+            // asks for detail; the file's own log level is what failed to load.
+            if (globalSettings.LogLevel is LogEventLevel.Debug or LogEventLevel.Verbose)
+            {
+                Log.Error(ex, "Configuration could not be loaded");
+            }
+
+            throw;
+        }
         catch (Exception ex)
         {
-            // Log with specific message based on exception type
-            string message = ex switch
-            {
-                FileNotFoundException => "Configuration file not found",
-                InvalidOperationException => "Failed to load configuration",
-                _ => "Unexpected error building configuration"
-            };
-            Log.Error(ex, message);
+            Log.Error(ex, "Unexpected error building configuration");
             throw;
         }
     }

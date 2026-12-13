@@ -51,6 +51,11 @@ public sealed class ConfigurationBuilderTests : IDisposable
         public YamlConfigurationDocument LoadDocument(string path) => throw new FormatException("bad yaml");
     }
 
+    private sealed class DescribingLoader(ConfigurationException problem) : IYamlConfigurationLoader
+    {
+        public YamlConfigurationDocument LoadDocument(string path) => throw problem;
+    }
+
     /// <summary>
     /// Creates an existing file for the builder's existence check; its content is never read.
     /// </summary>
@@ -89,7 +94,8 @@ public sealed class ConfigurationBuilderTests : IDisposable
 
         Action act = () => new ConfigurationBuilder().Build(new Settings(missing), new StubLoader(new AeromuxConfig()));
 
-        act.Should().Throw<FileNotFoundException>().WithMessage($"*{missing}*");
+        act.Should().Throw<ConfigurationException>()
+            .Which.Message.Should().Be($"Configuration file not found: {missing}");
     }
 
     [Fact]
@@ -99,9 +105,32 @@ public sealed class ConfigurationBuilderTests : IDisposable
 
         Action act = () => new ConfigurationBuilder().Build(new Settings(path), new ThrowingLoader());
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage($"*{path}*")
+        act.Should().Throw<ConfigurationException>()
+            .WithMessage($"Cannot load configuration file {path}: bad yaml")
             .WithInnerException<FormatException>();
+    }
+
+    [Fact]
+    public void Build_LoaderDescribesTheProblem_PassesItThroughUnchanged()
+    {
+        string path = ExistingFile();
+        var described = new ConfigurationException(path, "described by the loader", line: 2, column: 10, keyPath: "logging.level");
+
+        Action act = () => new ConfigurationBuilder().Build(new Settings(path), new DescribingLoader(described));
+
+        act.Should().Throw<ConfigurationException>().Which.Should().BeSameAs(described);
+    }
+
+    [Fact]
+    public void Build_PathIsADirectory_Throws()
+    {
+        string directory = Path.Combine(_directory, "aeromux.yaml");
+        Directory.CreateDirectory(directory);
+
+        Action act = () => new ConfigurationBuilder().Build(new Settings(directory), new StubLoader(new AeromuxConfig()));
+
+        act.Should().Throw<ConfigurationException>()
+            .Which.Message.Should().Be($"Configuration file {directory} is a directory, not a file.");
     }
 
     // === YAML merge ===

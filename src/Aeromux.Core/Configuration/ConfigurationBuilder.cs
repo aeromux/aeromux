@@ -33,7 +33,8 @@ public class ConfigurationBuilder
     /// <param name="settings">Global settings containing config path and CLI overrides.</param>
     /// <param name="yamlLoader">The YAML configuration loader (injected for testability).</param>
     /// <returns>The fully built and merged configuration.</returns>
-    /// <exception cref="FileNotFoundException">Thrown when user specifies --config but file doesn't exist.</exception>
+    /// <exception cref="ConfigurationException">Thrown when the YAML file cannot be used; see
+    /// <see cref="Build"/>.</exception>
     public AeromuxConfig BuildFromSettings(IGlobalSettings settings, IYamlConfigurationLoader yamlLoader) =>
         Build(settings, yamlLoader).Config;
 
@@ -45,8 +46,9 @@ public class ConfigurationBuilder
     /// <param name="settings">Global settings containing config path and CLI overrides.</param>
     /// <param name="yamlLoader">The YAML configuration loader (injected for testability).</param>
     /// <returns>The merged configuration and its origin.</returns>
-    /// <exception cref="FileNotFoundException">Thrown when user specifies --config but file doesn't exist.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the YAML file cannot be loaded.</exception>
+    /// <exception cref="ConfigurationException">Thrown when the YAML file cannot be used: --config
+    /// names a missing file, the path is a directory, or the file cannot be read or is not a valid
+    /// configuration. The message says where and why.</exception>
     public ConfigurationResult Build(IGlobalSettings settings, IYamlConfigurationLoader yamlLoader)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -55,32 +57,41 @@ public class ConfigurationBuilder
         // 1. Start with built-in defaults
         AeromuxConfig config = GetDefaults();
 
-        // 2. Determine config file path
+        // 2. Determine config file path; messages name it absolutely, so a journal entry says
+        // which file it means also when aeromux.yaml was found in the working directory
         string configPath = settings.ConfigPath ?? "aeromux.yaml";
         bool isDefaultPath = settings.ConfigPath == null;
+        string fullPath = Path.GetFullPath(configPath);
         string? loadedPath = null;
         IReadOnlySet<string> yamlKeys = ConfigurationOrigin.None.YamlKeys;
 
         // 3. Try to load and merge YAML file
-        if (File.Exists(configPath))
+        if (Directory.Exists(fullPath))
+        {
+            // A directory named like the file is a mistake whether or not --config named it
+            throw new ConfigurationException(fullPath, $"Configuration file {fullPath} is a directory, not a file.");
+        }
+
+        if (File.Exists(fullPath))
         {
             try
             {
                 YamlConfigurationDocument document = yamlLoader.LoadDocument(configPath);
                 config = MergeYamlIntoConfig(config, document.Config);
                 yamlKeys = document.KeyPaths;
-                loadedPath = Path.GetFullPath(configPath);
+                loadedPath = fullPath;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not ConfigurationException)
             {
-                // Log will happen in interceptor - we just throw here
-                throw new InvalidOperationException($"Failed to load configuration from {configPath}", ex);
+                // The loader describes every problem it knows; anything else is unexpected, and
+                // still has to name the file
+                throw new ConfigurationException(fullPath, $"Cannot load configuration file {fullPath}: {ex.Message}", ex);
             }
         }
         else if (!isDefaultPath)
         {
             // User explicitly specified --config but file doesn't exist
-            throw new FileNotFoundException($"Configuration file not found: {configPath}", configPath);
+            throw new ConfigurationException(fullPath, $"Configuration file not found: {fullPath}");
         }
         // else: aeromux.yaml doesn't exist - that's fine, use defaults
 

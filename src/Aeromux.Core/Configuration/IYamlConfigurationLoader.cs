@@ -28,8 +28,8 @@ public interface IYamlConfigurationLoader
     /// </summary>
     /// <param name="path">The absolute or relative path to the YAML configuration file.</param>
     /// <returns>The loaded configuration, or a configuration with null sections if not specified in YAML.</returns>
-    /// <exception cref="FileNotFoundException">Thrown when the configuration file does not exist.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when YAML parsing fails.</exception>
+    /// <exception cref="ConfigurationException">Thrown when the file is missing, cannot be read,
+    /// or its content is not a valid configuration; the message says where and why.</exception>
     AeromuxConfig LoadFromFile(string path) => LoadDocument(path).Config;
 
     /// <summary>
@@ -38,7 +38,7 @@ public interface IYamlConfigurationLoader
     /// </summary>
     /// <param name="path">The absolute or relative path to the YAML configuration file.</param>
     /// <returns>The loaded configuration and its key paths.</returns>
-    /// <exception cref="FileNotFoundException">Thrown when the configuration file does not exist.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when YAML parsing fails.</exception>
+    /// <exception cref="ConfigurationException">Thrown when the file is missing, cannot be read,
+    /// or its content is not a valid configuration; the message says where and why.</exception>
     YamlConfigurationDocument LoadDocument(string path);
 }

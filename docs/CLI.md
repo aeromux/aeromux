@@ -27,7 +27,19 @@ The rules in detail:
 - **Lists are replaced, never merged.** `--beast-source` replaces the whole `beastSources` list, `--api-cors-origin` replaces `apiCorsOrigins`, and an `sdrSources` list in the YAML file replaces the built-in single device.
 - **A key you do not write keeps its default**, also inside a section you do write. A `network` section that sets only `apiPort` leaves every other network setting at its default.
 - **An empty section, an empty file and a file with only comments** mean the same as not writing them: the defaults apply.
-- **Invalid input stops startup** with the file named: YAML that does not parse, a key that does not exist (`Property 'bogusKey' not found on type …`, often a misspelling), a value that is not one of the allowed names, or an IP address that does not parse. Nothing is silently ignored.
+- **Invalid input stops startup** with one message that names the file, the line and column, the setting and what is wrong: YAML that does not parse, a key that does not exist (often a misspelling), a value that is not one of the allowed names or not of the right type, or an IP address that does not parse. Nothing is silently ignored. For example:
+
+  ```
+  Error: Invalid configuration in /etc/aeromux/aeromux.yaml, line 2, column 3:
+  logging has no setting 'levle'. Did you mean 'level'?
+  ```
+
+  ```
+  Error: Invalid configuration in /etc/aeromux/aeromux.yaml, line 2, column 10:
+  'loud' is not a valid value for logging.level. Use one of: verbose, debug, information, warning, error, fatal.
+  ```
+
+  For a bug report, `--log-level debug` on the command line also logs the full details of the error.
 - **Allowed names are not case-sensitive**: `debug`, `Debug` and `DEBUG` are the same log level, and the same holds for gain modes, confidence levels and rolling intervals.
 - **`--config PATH` must name a file that exists.** Without `--config`, Aeromux reads `aeromux.yaml` from the working directory if there is one, and uses the defaults if there is not.
 - **Some options imply others.** `--database PATH` also enables database enrichment. `--sdr-source` together with `--beast-source` adds SDR input to the Beast input instead of being replaced by it.

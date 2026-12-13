@@ -16,7 +16,7 @@
 
 using Aeromux.Core.Configuration;
 using Serilog;
-using YamlDotNet.RepresentationModel;
+using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -34,8 +34,8 @@ public class YamlConfigurationLoader : IYamlConfigurationLoader
     /// </summary>
     /// <param name="path">The absolute or relative path to the YAML configuration file.</param>
     /// <returns>A validated AeromuxConfig instance.</returns>
-    /// <exception cref="FileNotFoundException">Thrown when the configuration file does not exist.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when configuration validation fails.</exception>
+    /// <exception cref="ConfigurationException">Thrown when the file is missing, cannot be read,
+    /// or its content is not a valid configuration; the message says where and why.</exception>
     public AeromuxConfig LoadFromFile(string path) => LoadDocument(path).Config;
 
     /// <summary>
@@ -43,20 +43,32 @@ public class YamlConfigurationLoader : IYamlConfigurationLoader
     /// </summary>
     /// <param name="path">The absolute or relative path to the YAML configuration file.</param>
     /// <returns>The deserialized configuration and every key path written in the file.</returns>
-    /// <exception cref="FileNotFoundException">Thrown when the configuration file does not exist.</exception>
+    /// <exception cref="ConfigurationException">Thrown when the file is missing, cannot be read,
+    /// or its content is not a valid configuration; the message says where and why.</exception>
     public YamlConfigurationDocument LoadDocument(string path)
     {
         Log.Debug("Loading configuration from {ConfigPath}", path);
 
-        // Verify file exists before attempting to read
-        // Infrastructure layer just throws - boundary layer will handle logging
-        if (!File.Exists(path))
+        // Every message names the file absolutely, so a journal entry says which file it means
+        string fullPath = Path.GetFullPath(path);
+        string yaml = ReadText(fullPath);
+
+        // Parse first: a syntax error is found here, and the index locates the key or value a
+        // later deserialization error is about
+        YamlDocumentIndex index;
+        try
         {
-            throw new FileNotFoundException($"Configuration file not found: {path}", path);
+            index = YamlDocumentIndex.Build(yaml);
+        }
+        catch (YamlException ex)
+        {
+            throw YamlConfigurationErrors.Syntax(fullPath, yaml, ex);
         }
 
-        // Read the entire YAML file into memory
-        string yaml = File.ReadAllText(path);
+        if (index.FirstDuplicateKey is { } duplicate)
+        {
+            throw YamlConfigurationErrors.DuplicateKey(fullPath, duplicate.Entry, duplicate.Start);
+        }
 
         // Configure YamlDotNet deserializer with camelCase convention
         // This allows YAML keys like "centerFrequency" to map to C# properties like "CenterFrequency"
@@ -68,7 +80,15 @@ public class YamlConfigurationLoader : IYamlConfigurationLoader
         // Enums are converted from strings case-insensitively (e.g., "debug" -> LogEventLevel.Debug).
         // An empty or comment-only file has no document, for which YamlDotNet returns null; that
         // is a file that writes nothing, so every section keeps its default.
-        AeromuxConfig config = deserializer.Deserialize<AeromuxConfig?>(yaml) ?? new AeromuxConfig();
+        AeromuxConfig config;
+        try
+        {
+            config = deserializer.Deserialize<AeromuxConfig?>(yaml) ?? new AeromuxConfig();
+        }
+        catch (YamlException ex)
+        {
+            throw YamlConfigurationErrors.Deserialization(fullPath, index, ex);
+        }
 
         // Log successful load with source counts
         int sdrCount = config.SdrSources?.Count ?? 0;
@@ -88,65 +108,38 @@ public class YamlConfigurationLoader : IYamlConfigurationLoader
             Log.Debug("Receiver config is null after YAML deserialization");
         }
 
-        return new YamlConfigurationDocument(config, ReadKeyPaths(yaml));
+        // The key paths come from the text, not the deserialized object, because a key the file
+        // omits and a key it writes with the default value look the same there
+        return new YamlConfigurationDocument(config, index.KeyPaths);
     }
 
     /// <summary>
-    /// Collects every mapping key written in the YAML text as a key path (see
-    /// <see cref="ConfigurationOrigin"/>). The deserialized object cannot answer this, because
-    /// a key the file omits and a key it writes with the default value look the same there.
+    /// Reads the file, turning the ways that can fail into a message about the file.
     /// </summary>
-    /// <param name="yaml">The YAML text, already known to deserialize.</param>
-    /// <returns>The key paths, sections included.</returns>
-    private static IReadOnlySet<string> ReadKeyPaths(string yaml)
+    private static string ReadText(string fullPath)
     {
-        var paths = new HashSet<string>(StringComparer.Ordinal);
-        var stream = new YamlStream();
-        stream.Load(new StringReader(yaml));
-
-        if (stream.Documents.Count > 0 && stream.Documents[0].RootNode is YamlMappingNode root)
+        if (Directory.Exists(fullPath))
         {
-            CollectMapping(root, prefix: null, paths);
+            throw new ConfigurationException(fullPath, $"Configuration file {fullPath} is a directory, not a file.");
         }
 
-        return paths;
-    }
-
-    /// <summary>
-    /// Records each key of a mapping and descends into nested mappings and into the mapping
-    /// items of sequences. A sequence of scalars stays a single path.
-    /// </summary>
-    private static void CollectMapping(YamlMappingNode mapping, string? prefix, HashSet<string> paths)
-    {
-        foreach (KeyValuePair<YamlNode, YamlNode> entry in mapping.Children)
+        if (!File.Exists(fullPath))
         {
-            if (entry.Key is not YamlScalarNode { Value: { } key })
-            {
-                continue;
-            }
+            throw new ConfigurationException(fullPath, $"Configuration file not found: {fullPath}");
+        }
 
-            string path = prefix is null ? key : $"{prefix}.{key}";
-            paths.Add(path);
-
-            switch (entry.Value)
-            {
-                case YamlMappingNode child:
-                    CollectMapping(child, path, paths);
-                    break;
-
-                case YamlSequenceNode sequence:
-                    for (int i = 0; i < sequence.Children.Count; i++)
-                    {
-                        if (sequence.Children[i] is YamlMappingNode item)
-                        {
-                            string itemPath = $"{path}[{i}]";
-                            paths.Add(itemPath);
-                            CollectMapping(item, itemPath, paths);
-                        }
-                    }
-
-                    break;
-            }
+        try
+        {
+            return File.ReadAllText(fullPath);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            // .NET's own message repeats the whole path
+            throw new ConfigurationException(fullPath, $"Cannot read configuration file {fullPath}: permission denied.", ex);
+        }
+        catch (IOException ex)
+        {
+            throw new ConfigurationException(fullPath, $"Cannot read configuration file {fullPath}: {ex.Message}", ex);
         }
     }
 }

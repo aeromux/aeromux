@@ -20,7 +20,6 @@ using Aeromux.Core.Configuration.Enums;
 using Aeromux.Infrastructure.Configuration;
 using RtlSdrManager.Modes;
 using Serilog.Events;
-using YamlDotNet.Core;
 
 namespace Aeromux.Infrastructure.Tests.Configuration;
 
@@ -168,44 +167,116 @@ public sealed class YamlConfigurationLoaderTests : IDisposable
         document.Config.Network!.BindAddress.Should().Be(IPAddress.Loopback);
     }
 
-    [Fact]
-    public void UnknownKey_Throws_NamingTheKey()
-    {
-        Action act = () => Load("network:\n  apiPort: 9000\n  bogusKey: 1\n");
+    // === Invalid input: one message with the file, position, setting and problem ===
 
-        act.Should().Throw<YamlException>().WithMessage("*bogusKey*");
+    [Theory]
+    [InlineData("logging:\n  level: loud\n", 2, 10, "logging.level",
+        "'loud' is not a valid value for logging.level. Use one of: verbose, debug, information, warning, error, fatal.")]
+    [InlineData("network:\n  apiPort: abc\n", 2, 12, "network.apiPort",
+        "'abc' is not a whole number, which network.apiPort needs.")]
+    [InlineData("network:\n  apiPort: 99999999999\n", 2, 12, "network.apiPort",
+        "'99999999999' is too large for network.apiPort.")]
+    [InlineData("network:\n  apiEnabled: maybe\n", 2, 15, "network.apiEnabled",
+        "'maybe' is not true or false, which network.apiEnabled needs.")]
+    [InlineData("receiver:\n  latitude: north\n", 2, 13, "receiver.latitude",
+        "'north' is not a number, which receiver.latitude needs.")]
+    [InlineData("receiver:\n  receiverUuid: not-a-uuid\n", 2, 17, "receiver.receiverUuid",
+        "'not-a-uuid' is not a UUID, which receiver.receiverUuid needs")]
+    [InlineData("network:\n  bindAddress: \"300.1.1.1\"\n", 2, 16, "network.bindAddress",
+        "'300.1.1.1' is not an IP address, which network.bindAddress needs.")]
+    [InlineData("logging:\n  levle: debug\n", 2, 3, "logging.levle",
+        "logging has no setting 'levle'. Did you mean 'level'?")]
+    [InlineData("loging:\n  level: debug\n", 1, 1, "loging",
+        "There is no section 'loging'. Did you mean 'logging'?")]
+    [InlineData("logging: debug\n", 1, 10, "logging",
+        "logging is a section: put its settings on the lines below it, indented.")]
+    [InlineData("network:\n  apiPort: [8080, 8081]\n", 2, 12, "network.apiPort",
+        "network.apiPort takes a single value, not a list.")]
+    [InlineData("network:\n  apiPort:\n    value: 8080\n", 3, 5, "network.apiPort",
+        "network.apiPort takes a single value, not a section.")]
+    [InlineData("sdrSources:\n  name: primary\n", 2, 3, "sdrSources",
+        "sdrSources is a list: start each item with '- '.")]
+    [InlineData("network:\n  apiPort: 8080\n  apiPort: 8081\n", 3, 3, "network.apiPort",
+        "network has apiPort twice.")]
+    [InlineData("sdrSources:\n  - name: a\n  - name: b\n    gainMode: loud\n", 4, 15, "sdrSources[1].gainMode",
+        "'loud' is not a valid value for sdrSources[1].gainMode.")]
+    public void InvalidSetting_DescribesWhereAndWhat(string yaml, int line, int column, string keyPath, string problem)
+    {
+        Action act = () => Load(yaml);
+
+        ConfigurationException ex = act.Should().Throw<ConfigurationException>().Which;
+        ex.Line.Should().Be(line);
+        ex.Column.Should().Be(column);
+        ex.KeyPath.Should().Be(keyPath);
+        ex.Message.Should().StartWith($"Invalid configuration in {ex.FilePath}, line {line}, column {column}:\n");
+        ex.Message.Should().Contain(problem);
+    }
+
+    [Theory]
+    [InlineData("network:\n  apiPort: [8080\n", "did not find expected ',' or ']'")]
+    [InlineData("logging:\n  level: debug\n   console:\n    enabled: true\n", "found invalid mapping")]
+    [InlineData("receiver:\n  name: \"unterminated\n", "found unexpected end of stream")]
+    public void InvalidYaml_KeepsTheParserSentenceWithoutItsPositionPrefix(string yaml, string sentence)
+    {
+        Action act = () => Load(yaml);
+
+        ConfigurationException ex = act.Should().Throw<ConfigurationException>().Which;
+        ex.Message.Should().Contain(sentence).And.NotContain("(Line:").And.NotContain("Exception");
+        ex.Line.Should().NotBeNull();
+        ex.KeyPath.Should().BeNull();
     }
 
     [Fact]
-    public void UnknownEnumValue_Throws()
+    public void TabIndentation_IsReportedOnTheLineWithTheTab()
     {
-        Action act = () => Load("logging:\n  level: loud\n");
+        // YamlDotNet itself reports a tab at line 1, column 1, wherever it is
+        Action act = () => Load("network:\n  apiPort: 8080\n\tapiEnabled: true\n");
 
-        act.Should().Throw<YamlException>();
+        ConfigurationException ex = act.Should().Throw<ConfigurationException>().Which;
+        ex.Line.Should().Be(3);
+        ex.Message.Should().EndWith("The line is indented with a tab. YAML needs spaces.");
     }
 
     [Fact]
-    public void InvalidBindAddress_Throws()
+    public void UnknownKeyFarFromAnySetting_HasNoSuggestion()
     {
-        Action act = () => Load("network:\n  bindAddress: \"not-an-ip\"\n");
+        Action act = () => Load("logging:\n  zzzz: 1\n");
 
-        act.Should().Throw<YamlException>();
+        act.Should().Throw<ConfigurationException>()
+            .Which.Message.Should().EndWith("logging has no setting 'zzzz'.");
     }
 
     [Fact]
-    public void MalformedYaml_Throws()
+    public void InvalidSetting_NamesTheFileAbsolutely()
     {
-        Action act = () => Load("network:\n  apiPort: [8080\n");
+        string relative = Path.GetRelativePath(Directory.GetCurrentDirectory(), Path.Combine(_directory, "relative.yaml"));
+        File.WriteAllText(relative, "logging:\n  level: loud\n");
 
-        act.Should().Throw<YamlException>();
+        Action act = () => _loader.LoadDocument(relative);
+
+        ConfigurationException ex = act.Should().Throw<ConfigurationException>().Which;
+        ex.FilePath.Should().Be(Path.GetFullPath(relative));
+        ex.Message.Should().Contain(Path.GetFullPath(relative));
     }
 
     [Fact]
-    public void MissingFile_ThrowsFileNotFound()
+    public void MissingFile_SaysNotFound()
     {
-        Action act = () => _loader.LoadDocument(Path.Combine(_directory, "missing.yaml"));
+        string missing = Path.Combine(_directory, "missing.yaml");
 
-        act.Should().Throw<FileNotFoundException>();
+        Action act = () => _loader.LoadDocument(missing);
+
+        act.Should().Throw<ConfigurationException>()
+            .Which.Message.Should().Be($"Configuration file not found: {missing}");
+    }
+
+    [Fact]
+    public void Directory_SaysItIsNotAFile()
+    {
+        Action act = () => _loader.LoadDocument(_directory);
+
+        act.Should().Throw<ConfigurationException>()
+            .Which.Message.Should().Be($"Configuration file {_directory} is a directory, not a file.");
     }
 
     // === Example configurations ===

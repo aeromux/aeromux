@@ -14,6 +14,7 @@ All notable changes to Aeromux will be documented in this file.
 
 ### Fixed
 
+- **Configuration Mistakes Explained in One Message** — A mistake in the configuration file, such as a misspelled key, a value that is not allowed or a tab used for indentation, printed a .NET stack trace of 20 to 45 lines and ended with "Failed to load configuration" without saying what was wrong. It now prints one message with the file, line, column and setting, what is wrong, and for a misspelled key the setting that was probably meant. The stack trace is logged only with `--log-level debug`.
 - **`aeromux daemon --help` Stopped at the Options** — Since 0.9.0 the daemon's help printed its usage and examples, then ended with `Error: Could not find color or style ':port'.` instead of listing the options. It lists them all again.
 - **Debian Package Installs on Debian 13 and Raspberry Pi OS** — The `.deb` required an ICU library version that Debian 13 and the current Raspberry Pi OS do not have, so it refused to install there. Aeromux no longer uses ICU at all, and the package no longer depends on any ICU library.
 - **Debian Package Installs Without systemd or udev Running** — Installing, removing or purging the `.deb` failed where systemd or udev was not running, such as in a container or in a chroot used to build an SD card image, and on systems without the `adduser` command. The package now depends on `adduser` and skips the systemd and udev steps where they do not apply.
